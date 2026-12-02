@@ -99,6 +99,23 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 
 ![EasyRVC model library](docs/models.png)
 
+### 更多“自带参数”的模型
+
+```powershell
+.\.venv\Scripts\python.exe scripts\download_extra_models.py --list
+.\.venv\Scripts\python.exe scripts\download_extra_models.py --all
+```
+
+| ID | 角色 | 来源 | 采样率 | 作者给出的参数 |
+|---|---|---|---:|---|
+| `maobailing` | 猫白灵 · Maobailing | 原创合成声线 | 40 kHz | 索引 0.60 / 保护 0.40 / RMS 0.50 / RMVPE |
+| `shimeng` | 诗萌 · Shimeng | 《透明的她与真实的我》 | 40 kHz | 索引 0.75 / RMVPE |
+| `yangyang` | 秧秧 · Yangyang | 《鸣潮》 | 40 kHz | 索引 0.75 / RMVPE |
+
+当前本地已下载 `maobailing`；`shimeng` / `yangyang` 可单独执行 `--only` 下载。
+
+`maobailing` 使用 **Apache-2.0**；`shimeng` / `yangyang` 使用 **Richopera Voice Model License v2.0**：仅限个人非商业，禁止二次配布，发布作品需按模型卡署名。三者的 `README` / `PARAMS.md` 和 `NOTICE.md` 会一并下载到模型目录。
+
 ### 3. 启动
 
 ```powershell
@@ -276,7 +293,7 @@ vendor/rvc/  Applio RVC 精简推理核心（MIT）
 app/                 FastAPI 后端
 web/                 WebUI
 vendor/rvc/          RVC 推理核心 + Applio LICENSE
-scripts/             下载、二次元模型、ContentVec 转换、启动脚本
+scripts/             下载、二次元/自带参数模型、ContentVec 转换、启动脚本
 models/feiyu/        大肥鱼权重、索引、模型 NOTICE
 assets/base/         ContentVec、RMVPE
 docs/                截图

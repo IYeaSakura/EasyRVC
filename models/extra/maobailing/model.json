@@ -1,0 +1,41 @@
+{
+  "id": "maobailing",
+  "name": "猫白灵 · Maobailing",
+  "short_name": "猫白灵",
+  "version": "RVC v2 · 40 kHz",
+  "description": "40 kHz 中文女声声线克隆；作者在 PARAMS.md 给出了完整推荐推理参数。",
+  "language": "zh",
+  "sample_rate": 40000,
+  "rvc_version": "v2",
+  "pth": "maobailing.pth",
+  "index": "maobailing.index",
+  "sha256": {
+    "pth": "c386a153eace55a15cc50b02d102732fa08c1c6a144184be3424c2188a46867c",
+    "index": "a9a17b93dc6d7d078d413dacf4c855e02685fa3000d5b64bf2bb1faa82ba43fa"
+  },
+  "source": "https://huggingface.co/maotianchen/maobailing_rvc",
+  "author": "maotianchen / index-tts 2",
+  "credit": [
+    "maotianchen",
+    "index-tts 2"
+  ],
+  "game": "原创 / index-tts 2 合成声线",
+  "license": "Apache-2.0",
+  "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+  "tags": [
+    "40 kHz",
+    "RVC v2",
+    "Female",
+    "中文",
+    "自带参数"
+  ],
+  "recommended": {
+    "pitch": 0,
+    "index_rate": 0.6,
+    "protect": 0.4,
+    "rms_mix": 0.5,
+    "f0_method": "rmvpe",
+    "f0_device": "cpu"
+  },
+  "preset_note": "PARAMS.md 推荐推理参数（e1）"
+}
