@@ -1,8 +1,13 @@
 .venv/
+.vscode/
+pip-*/
+torchinductor_*/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 data/
+outputs/
+.cache/
 models/*/*.pth
 models/*/*.index
 assets/base/contentvec/*.bin

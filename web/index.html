@@ -32,6 +32,8 @@
 
       <nav class="tabs" aria-label="主导航">
         <button class="tab is-active" data-tab="convert">转换台</button>
+        <button class="tab" data-tab="tts">TTS 文转声</button>
+        <button class="tab" data-tab="realtime">变声器</button>
         <button class="tab" data-tab="research">研究数据 <span class="tab-count" id="tabCount">0</span></button>
         <button class="tab" data-tab="about">关于</button>
       </nav>
@@ -162,7 +164,10 @@
           <section class="panel params-panel">
             <div class="panel-head">
               <div><span class="step-no">02</span> 转换参数</div>
-              <button class="text-btn" id="resetParams">恢复默认</button>
+              <div class="head-actions">
+                <button class="text-btn" id="clarityPreset">清晰优先</button>
+                <button class="text-btn" id="resetParams">恢复默认</button>
+              </div>
             </div>
 
             <div class="model-picker">
@@ -172,6 +177,15 @@
                 <select id="modelSelect"></select>
               </div>
               <div class="model-picker-badge" id="modelBadge">v2</div>
+            </div>
+
+            <div class="mode-box">
+              <div class="field-label">处理模式 <span>PIPELINE</span></div>
+              <div class="segmented" id="modeSeg">
+                <button class="seg is-active" data-mode="song">歌曲 · 保留伴奏</button>
+                <button class="seg" data-mode="vocal">纯人声</button>
+              </div>
+              <div class="field-hint" id="modeHint">Demucs 分离人声与伴奏，转换后自动混回原伴奏。</div>
             </div>
 
             <div class="slider-stack">
@@ -216,6 +230,30 @@
               </div>
             </div>
 
+            <div class="split-box">
+              <div class="field-label">长音频分段 <span>CHUNKING</span></div>
+              <div class="advanced-row">
+                <div class="mini-field">
+                  <label for="segmentSeconds">每段长度</label>
+                  <select id="segmentSeconds">
+                    <option value="0">不分段</option>
+                    <option value="30">30 秒</option>
+                    <option value="60">60 秒</option>
+                    <option value="90">90 秒</option>
+                    <option value="120">120 秒</option>
+                  </select>
+                </div>
+                <div class="mini-field">
+                  <label for="segmentAction">输出方式</label>
+                  <select id="segmentAction">
+                    <option value="merge">合并为一首</option>
+                    <option value="separate">同时输出分段</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field-hint" id="segmentHint">长音频会优先在低能量处切开，逐段转换后合并；可选同时保留每段文件。</div>
+            </div>
+
             <button class="convert-btn" id="convertBtn">
               <span class="convert-btn-main">开始转换</span>
               <span class="convert-btn-sub">本地 GPU / CPU 推理</span>
@@ -239,10 +277,11 @@
           </div>
           <div class="stepper" id="stepper">
             <div class="step is-active" data-stage="load"><span>1</span>加载模型</div>
-            <div class="step" data-stage="pre"><span>2</span>音频预处理</div>
-            <div class="step" data-stage="f0"><span>3</span>音高提取</div>
-            <div class="step" data-stage="infer"><span>4</span>声码器推理</div>
-            <div class="step" data-stage="post"><span>5</span>写入结果</div>
+            <div class="step" data-stage="separate"><span>2</span>人声分离</div>
+            <div class="step" data-stage="pre"><span>3</span>音频预处理</div>
+            <div class="step" data-stage="f0"><span>4</span>音高提取</div>
+            <div class="step" data-stage="infer"><span>5</span>声码器推理</div>
+            <div class="step" data-stage="post"><span>6</span>混音写入</div>
           </div>
           <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
           <div class="progress-meta">
@@ -283,6 +322,14 @@
 
           <div class="metrics-grid" id="metricsGrid"></div>
 
+          <div class="segment-block" id="segmentBlock" hidden>
+            <div class="benchmark-head">
+              <h4>分段结果</h4>
+              <span>每段均已转换；合并版仍可下载。</span>
+            </div>
+            <div class="segment-list" id="segmentList"></div>
+          </div>
+
           <div class="benchmark-block" id="benchmarkBlock" hidden>
             <div class="benchmark-head">
               <h4>重复运行结果</h4>
@@ -301,6 +348,123 @@
             <span>记录已写入研究数据</span>
           </div>
         </section>
+      </section>
+
+      <!-- ============================ TTS ============================ -->
+      <section class="tab-panel" id="tab-tts">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow"><span class="pulse-dot"></span> TEXT TO FEIYU VOICE</div>
+            <h2>打字，让<span class="gradient-text">大肥鱼开口。</span></h2>
+            <p>先用高质量 TTS 生成干净的基础人声，再用 RVC 转成肥鱼音色。GPU / CPU 作用于音色转换阶段。</p>
+          </div>
+        </div>
+
+        <div class="tts-grid">
+          <section class="panel tts-compose">
+            <div class="panel-head"><div><span class="step-no">01</span> 输入文本</div><span class="panel-note">最多 1200 字</span></div>
+            <textarea id="ttsText" class="tts-textarea" maxlength="1200" placeholder="例如：主人，今天也辛苦啦。要不要听我唱一首歌？"></textarea>
+            <div class="tts-count"><span id="ttsCount">0 / 1200</span><span>建议短句，标点会让停顿更自然</span></div>
+            <div class="advanced-row">
+              <div class="mini-field">
+                <label for="ttsEngine">TTS 引擎</label>
+                <select id="ttsEngine"><option value="auto">自动（优先 Edge）</option><option value="edge">Edge TTS</option><option value="sapi">Windows SAPI</option></select>
+              </div>
+              <div class="mini-field">
+                <label for="ttsVoice">基础声线</label>
+                <select id="ttsVoice"></select>
+              </div>
+            </div>
+            <div class="device-grid tts-device-grid">
+              <div class="field">
+                <label class="field-label">音色转换设备 <span>DEVICE</span></label>
+                <div class="segmented" id="ttsDeviceSeg">
+                  <button class="seg is-active" data-device="gpu">◈ GPU</button>
+                  <button class="seg" data-device="cpu">▣ CPU</button>
+                </div>
+                <div class="field-hint">RVC 阶段使用 GPU 或 CPU。</div>
+              </div>
+              <div class="field">
+                <label class="field-label">F0 设备 <span>F0</span></label>
+                <div class="segmented" id="ttsF0Seg">
+                  <button class="seg is-active" data-f0="cpu">CPU <em>省显存</em></button>
+                  <button class="seg" data-f0="gpu">GPU <em>更快</em></button>
+                </div>
+              </div>
+            </div>
+            <div class="slider-stack tts-slider">
+              <div class="slider-row">
+                <div class="slider-label"><span>音高</span><small>PITCH</small></div>
+                <input type="range" id="ttsPitch" min="-12" max="12" step="1" value="0" />
+                <output id="ttsPitchValue">0</output><span class="unit">st</span>
+              </div>
+            </div>
+            <button class="convert-btn" id="ttsBtn"><span class="convert-btn-main">生成大肥鱼语音</span><span class="convert-btn-sub">TTS + RVC</span><svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </section>
+
+          <section class="panel tts-output-panel">
+            <div class="panel-head"><div><span class="step-no">02</span> 生成结果</div><span class="panel-note" id="ttsStatusLabel">READY</span></div>
+            <div id="ttsEmpty" class="tts-empty">
+              <div class="tts-empty-icon">文</div>
+              <p>输入一句话，点击生成。</p>
+              <small>生成后会出现在这里，可直接试听或下载。</small>
+            </div>
+            <div id="ttsProgress" class="tts-progress" hidden>
+              <div class="progress-head"><div><div class="progress-kicker">TTS IN PROGRESS</div><h3 id="ttsStage">正在合成基础语音…</h3></div><span id="ttsPercent">0%</span></div>
+              <div class="progress-track"><div class="progress-fill" id="ttsFill"></div></div>
+            </div>
+            <div id="ttsResult" hidden>
+              <div class="tts-audio-card"><audio id="ttsAudio" controls></audio><div class="tts-result-actions"><a class="download-btn primary-download" id="ttsDownloadWav" download>下载 WAV</a><a class="download-btn" id="ttsDownloadMp3" download>MP3</a></div></div>
+              <div class="metrics-grid tts-metrics" id="ttsMetrics"></div>
+              <p class="tts-echo" id="ttsEcho"></p>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ============================ REALTIME ============================ -->
+      <section class="tab-panel" id="tab-realtime">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow"><span class="pulse-dot"></span> LIVE VOICE CHANGER</div>
+            <h2>对着麦克风，<span class="gradient-text">直接变成大肥鱼。</span></h2>
+            <p>麦克风 → RVC 实时推理 → 耳机耳返。请戴耳机，避免扬声器回授啸叫。</p>
+          </div>
+        </div>
+
+        <div class="realtime-grid">
+          <section class="panel rt-control">
+            <div class="panel-head"><div><span class="step-no">01</span> 音频设备</div><span class="panel-note" id="rtDeviceState">检测中</span></div>
+            <div class="rt-fields">
+              <div class="mini-field"><label for="rtInput">麦克风输入</label><select id="rtInput"></select></div>
+              <div class="mini-field"><label for="rtOutput">耳返输出</label><select id="rtOutput"></select></div>
+              <div class="mini-field"><label for="rtChunk">分段延迟</label><select id="rtChunk"><option value="120">120 ms · 最低延迟</option><option value="200">200 ms · 平衡</option><option value="300">300 ms · 稳定</option><option value="400" selected>400 ms · 最稳</option></select></div>
+              <div class="mini-field"><label for="rtMonitor">耳返音量</label><select id="rtMonitor"><option value="1">100%</option><option value="0.7">70%</option><option value="0.4">40%</option><option value="0">静音</option></select></div>
+            </div>
+            <div class="device-grid rt-device-grid">
+              <div class="field"><label class="field-label">推理设备 <span>DEVICE</span></label><div class="segmented" id="rtDeviceSeg"><button class="seg is-active" data-device="gpu">◈ GPU</button><button class="seg" data-device="cpu">▣ CPU</button></div></div>
+              <div class="field"><label class="field-label">F0 <span>PITCH</span></label><div class="segmented" id="rtF0Seg"><button class="seg is-active" data-f0="cpu">CPU</button><button class="seg" data-f0="gpu">GPU</button></div></div>
+            </div>
+            <div class="slider-stack rt-slider">
+              <div class="slider-row"><div class="slider-label"><span>音高</span><small>PITCH</small></div><input type="range" id="rtPitch" min="-12" max="12" step="1" value="0" /><output id="rtPitchValue">0</output><span class="unit">st</span></div>
+              <div class="slider-row"><div class="slider-label"><span>索引率</span><small>INDEX</small></div><input type="range" id="rtIndex" min="0" max="1" step="0.05" value="0.3" /><output id="rtIndexValue">0.30</output></div>
+              <div class="slider-row"><div class="slider-label"><span>保护</span><small>PROTECT</small></div><input type="range" id="rtProtect" min="0" max="0.5" step="0.01" value="0.33" /><output id="rtProtectValue">0.33</output></div>
+            </div>
+            <button class="convert-btn rt-start" id="rtStart"><span class="convert-btn-main">启动变声器</span><span class="convert-btn-sub">麦克风实时转换 + 耳返</span><svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <div class="field-hint rt-warning">首次启动会加载模型（约 7 秒）。请使用耳机；不建议扬声器外放。</div>
+          </section>
+
+          <section class="panel rt-monitor">
+            <div class="panel-head"><div><span class="step-no">02</span> 实时监听</div><span class="panel-note" id="rtState">IDLE</span></div>
+            <div class="rt-stage"><div class="rt-orb" id="rtOrb"><span></span></div><div class="rt-live-label" id="rtLiveLabel">等待启动</div><p>说话时可以看到输入与耳返电平。</p></div>
+            <div class="rt-levels">
+              <div class="rt-level"><span>MIC</span><div><i id="rtInLevel"></i></div></div>
+              <div class="rt-level"><span>OUT</span><div><i id="rtOutLevel"></i></div></div>
+            </div>
+            <div class="rt-stats" id="rtStats"><div><span>延迟</span><strong>—</strong></div><div><span>推理帧</span><strong>—</strong></div><div><span>欠载</span><strong>—</strong></div><div><span>设备</span><strong>—</strong></div></div>
+            <button class="ghost-btn rt-stop" id="rtStop" disabled>停止变声器</button>
+          </section>
+        </div>
       </section>
 
       <!-- ============================ RESEARCH ============================ -->

@@ -19,4 +19,7 @@ if str(VENDOR) not in sys.path:
 # touching code. The values are read by the vendored loaders.
 os.environ.setdefault("EASYRVC_ASSETS", str(ROOT / "assets" / "base"))
 os.environ.setdefault("EASYRVC_PREDICTORS", str(ROOT / "assets" / "base" / "predictors"))
+# Keep downloaded model weights inside the project. This avoids ACL issues in
+# the user profile and makes the cache easy to inspect/remove.
+os.environ.setdefault("TORCH_HOME", str(ROOT / ".cache" / "torch"))
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")

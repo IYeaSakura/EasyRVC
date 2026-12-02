@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import realtime, separator, tts
 from .audio import AudioError, probe_audio
 from .config import (
     DEFAULT_MODEL_ID,
@@ -32,6 +34,7 @@ APP_VERSION = "1.0.0"
 _db: Database | None = None
 _engine: RVCEngine | None = None
 _jobs: JobManager | None = None
+_realtime: realtime.RealtimeManager | None = None
 
 
 def db() -> Database:
@@ -52,18 +55,27 @@ def jobs() -> JobManager:
     return _jobs
 
 
+def realtime_manager() -> realtime.RealtimeManager:
+    if _realtime is None:
+        raise RuntimeError("realtime manager is not initialized")
+    return _realtime
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _db, _engine, _jobs
+    global _db, _engine, _jobs, _realtime
     ensure_directories()
     _db = Database()
     interrupted = _db.mark_unfinished()
     _engine = RVCEngine()
     _jobs = JobManager(_db, _engine)
+    _realtime = realtime.RealtimeManager(_engine)
     app.state.interrupted = interrupted
     try:
         yield
     finally:
+        if _realtime is not None:
+            _realtime.stop()
         if _jobs is not None:
             _jobs.shutdown()
         if _engine is not None:
@@ -105,12 +117,103 @@ def system():
         "default_model_ready": bool(default and default.get("ready")),
         "engine": engine().status(),
         "runtime": engine().system_info(),
+        "separation": separator.status(),
+        "tts": tts.status(),
+        "realtime": realtime_manager().status(),
         "limits": {
             "max_upload_mb": round(MAX_UPLOAD_BYTES / (1024 * 1024), 1),
             "max_duration_s": 600,
             "formats": sorted(SUPPORTED_EXTENSIONS),
         },
     }
+
+
+@app.get("/api/tts/status")
+def tts_status():
+    return tts.status()
+
+
+@app.get("/api/tts/voices")
+def tts_voices():
+    return tts.voices()
+
+
+@app.post("/api/tts")
+async def tts_generate(
+    text: str = Form(...),
+    device: str = Form("gpu"),
+    f0_device: str = Form("cpu"),
+    pitch: int = Form(0),
+    index_rate: float = Form(0.3),
+    protect: float = Form(0.33),
+    rms_mix: float = Form(1.0),
+    f0_method: str = Form("rmvpe"),
+    tts_engine: str = Form("auto"),
+    voice: str = Form(""),
+    model_id: str = Form(DEFAULT_MODEL_ID),
+):
+    if realtime_manager().active:
+        raise HTTPException(status_code=409, detail="变声器正在运行，请先停止实时变声")
+    text = (text or "").strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="文本不能为空")
+    if len(text) > tts.MAX_TEXT:
+        raise HTTPException(status_code=422, detail=f"文本最多 {tts.MAX_TEXT} 字")
+    if device not in ("gpu", "cpu") or f0_device not in ("gpu", "cpu"):
+        raise HTTPException(status_code=422, detail="设备参数不合法")
+    if not (-24 <= pitch <= 24):
+        raise HTTPException(status_code=422, detail="音高必须在 -24 到 +24 半音之间")
+    if not (0 <= index_rate <= 1) or not (0 <= protect <= 0.5) or not (0 <= rms_mix <= 1):
+        raise HTTPException(status_code=422, detail="参数超出范围")
+    if f0_method not in ("rmvpe", "yin"):
+        raise HTTPException(status_code=422, detail="f0_method 必须是 rmvpe 或 yin")
+    try:
+        model = get_model(model_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not model.ready:
+        raise HTTPException(status_code=409, detail="模型未就绪：" + "；".join(model.problems))
+
+    directory = JOB_DIR / "_tts"
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{uuid.uuid4().hex}.wav"
+    try:
+        synth = await run_in_threadpool(
+            tts.synthesize, text, target, tts_engine, voice
+        )
+        info = probe_audio(target)
+    except Exception as exc:
+        target.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if info.duration < 0.4:
+        target.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail="合成音频过短")
+
+    job = jobs().create(
+        input_path=target,
+        input_name=f"tts-{uuid.uuid4().hex[:6]}.wav",
+        model=model,
+        device=device,
+        f0_device=f0_device,
+        pitch=pitch,
+        index_rate=index_rate,
+        protect=protect,
+        rms_mix=rms_mix,
+        f0_method=f0_method,
+        runs=1,
+        keep_accompaniment=False,
+        segment_seconds=0,
+        segment_action="merge",
+        extra_params={
+            "source": "tts",
+            "tts_text": text,
+            "tts_engine": synth.get("engine"),
+            "tts_voice": synth.get("voice"),
+            "tts_synth_s": synth.get("seconds"),
+        },
+    )
+    jobs().db.update(job["id"], input_duration=round(info.duration, 3))
+    return {"ok": True, "job": jobs().public(jobs().db.get(job["id"]) or job)}
 
 
 @app.get("/api/models")
@@ -143,6 +246,32 @@ def unload_engine():
     return {"ok": True, "status": engine().status()}
 
 
+@app.get("/api/realtime/devices")
+def realtime_devices():
+    return realtime_manager().devices()
+
+
+@app.get("/api/realtime/status")
+def realtime_status():
+    return realtime_manager().status()
+
+
+@app.post("/api/realtime/start")
+def realtime_start(payload: dict[str, Any]):
+    try:
+        return {"ok": True, "status": realtime_manager().start(payload)}
+    except realtime.RealtimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except EngineError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/realtime/stop")
+def realtime_stop():
+    realtime_manager().stop()
+    return {"ok": True, "status": realtime_manager().status()}
+
+
 @app.post("/api/convert")
 async def convert(
     request: Request,
@@ -156,7 +285,14 @@ async def convert(
     f0_method: str = Form("rmvpe"),
     runs: int = Form(1),
     model_id: str = Form(DEFAULT_MODEL_ID),
+    keep_accompaniment: bool = Form(True),
+    vocal_gain_db: float = Form(0.0),
+    accompaniment_gain_db: float = Form(0.0),
+    segment_seconds: int = Form(0),
+    segment_action: str = Form("merge"),
 ):
+    if realtime_manager().active:
+        raise HTTPException(status_code=409, detail="变声器正在运行，请先停止实时变声再提交离线任务")
     device = device.lower().strip()
     f0_device = f0_device.lower().strip()
     if device not in ("gpu", "cpu"):
@@ -175,6 +311,18 @@ async def convert(
         raise HTTPException(status_code=422, detail="f0_method 必须是 rmvpe 或 yin")
     if not (1 <= runs <= 5):
         raise HTTPException(status_code=422, detail="重复运行次数必须是 1 到 5")
+    if not (-12 <= vocal_gain_db <= 12) or not (-12 <= accompaniment_gain_db <= 12):
+        raise HTTPException(status_code=422, detail="混音增益必须在 -12 到 +12 dB 之间")
+    if segment_seconds not in (0, 30, 60, 90, 120):
+        raise HTTPException(status_code=422, detail="分段长度必须是 0/30/60/90/120 秒")
+    if segment_action not in ("merge", "separate"):
+        raise HTTPException(status_code=422, detail="分段输出方式必须是 merge 或 separate")
+    if keep_accompaniment and not separator.status()["ready"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Demucs 人声分离未就绪。运行 scripts/download_models.py --separator，"
+            "或在 WebUI 关闭“保留伴奏”只转换纯人声。",
+        )
 
     try:
         model = get_model(model_id)
@@ -241,6 +389,11 @@ async def convert(
         rms_mix=rms_mix,
         f0_method=f0_method,
         runs=runs,
+        keep_accompaniment=keep_accompaniment,
+        vocal_gain_db=vocal_gain_db,
+        accompaniment_gain_db=accompaniment_gain_db,
+        segment_seconds=segment_seconds,
+        segment_action=segment_action,
     )
     job["input_duration"] = round(info.duration, 3)
     jobs().db.update(job["id"], input_duration=round(info.duration, 3))
@@ -272,6 +425,24 @@ def job_input(job_id: str):
         raise HTTPException(status_code=404, detail="输入音频文件已丢失")
     media = SUPPORTED_EXTENSIONS.get(path.suffix.lower(), "application/octet-stream")
     return FileResponse(path, media_type=media, filename=job.get("input_name") or path.name)
+
+
+@app.get("/api/jobs/{job_id}/segments/{index}/audio")
+def job_segment_audio(job_id: str, index: int):
+    job = db().get(job_id)
+    if not job or job.get("status") != "done":
+        raise HTTPException(status_code=404, detail="分段结果尚未就绪")
+    segments = (job.get("metrics") or {}).get("segment_files") or []
+    for segment in segments:
+        if int(segment.get("index", -1)) == int(index):
+            path = Path(segment.get("path", ""))
+            if path.is_file():
+                return FileResponse(
+                    path,
+                    media_type="audio/wav",
+                    filename=f"easyrvc-{job_id}-segment-{index:03d}.wav",
+                )
+    raise HTTPException(status_code=404, detail="分段文件不存在")
 
 
 @app.get("/api/jobs/{job_id}/audio")

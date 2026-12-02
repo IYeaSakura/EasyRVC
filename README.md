@@ -1,24 +1,35 @@
 # EasyRVC
 
-**大肥鱼声音实验室** · 一个带 WebUI 的本地 RVC 音频转换工具，PyTorch + FastAPI 驱动。
+**大肥鱼声音实验室** · 一个带 WebUI 的本地 RVC 声音工具，PyTorch + FastAPI 驱动。
 
 > 仓库：<https://gitee.com/IYeaSakura/ez-rvc>
 
-上传一段干净人声，选择 **GPU** 或 **CPU**，把声音转换成 **大肥鱼（FeiyuVoice-RVC v2）**。所有推理在本机完成；每次转换都会记录耗时、RTF、F0/推理拆分、峰值显存等数据，适合做性能对比和实验记录。
+上传人声、整首歌，或者直接打字 / 对着麦克风说话，把声音变成 **大肥鱼（FeiyuVoice-RVC v2）**。所有推理在本机完成；每次任务都会记录耗时、RTF、F0/推理拆分、峰值显存等数据，适合做性能对比和实验记录。
 
 ![EasyRVC WebUI](docs/ui.png)
 
-## 功能
+## 四种模式
 
-- **本地 RVC 推理**：ContentVec 内容特征 + RMVPE 音高 + FAISS 索引 + HiFi-GAN 声码器。
-- **GPU / CPU 可切换**：WebUI 顶部直接选设备，任务级生效；切换时自动重载模型并单独记录加载耗时。
-- **F0 设备可选**：6GB 显存默认把 RMVPE 放在 CPU，vocoder 留在 GPU，显著降低显存峰值。
-- **研究级记录**：RTF、Speed×、F0 耗时、推理耗时、模型加载、峰值显存、CPU 占用、段数，全部持久化到 SQLite。
-- **重复运行基准**：同一输入可跑 1 / 3 / 5 次，输出每次的明细与均值。
-- **A/B 试听**：原声与大肥鱼结果并排波形 + 播放器，支持 WAV / MP3 下载。
-- **历史与 CSV**：按设备/状态筛选，一键导出每次 run 的 CSV。
+| 模式 | 输入 | 处理链路 |
+|---|---|---|
+| **转换台 · 纯人声** | 干声 WAV/MP3/FLAC/OGG | RVC → WAV |
+| **转换台 · 歌曲** | 带 BGM 的整首歌 | Demucs 分离人声/伴奏 → 逐段 RVC → 混回伴奏 → 立体声 WAV |
+| **TTS 文转声** | 文本 | Edge TTS / Windows SAPI 生成基础人声 → RVC → 大肥鱼语音 |
+| **变声器** | 麦克风 | 实时分块 RVC → 耳机耳返（PortAudio） |
+
+GPU / CPU 在转换台、TTS 和变声器里都可以切换；6GB 显存建议把 F0 提取放在 CPU。
+
+## 核心能力
+
+- **歌曲保留 BGM**：Demucs `htdemucs` 分离 vocals / no_vocals，只转换人声，再按原时间轴混回伴奏，输出 44.1 kHz 立体声。
+- **长音频分段**：30 / 60 / 90 / 120 秒一段，优先在低能量处切开；可合并成一首，也可以同时输出每段结果。
+- **TTS 文转声**：优先 Edge TTS（自然停顿），失败自动回退 Windows SAPI（完全离线）；随后用 RVC 转成肥鱼音色。
+- **实时变声器**：麦克风输入 + 耳机耳返，可选 120/200/300/400 ms 分段；实时电平、延迟、欠载统计。
+- **GPU / CPU 切换**：任务级选择设备；模型加载耗时单独记录。
+- **F0 设备可选**：6GB 显存默认 RMVPE 在 CPU，声码器在 GPU，实测峰值约 1.0 GB。
+- **研究级记录**：RTF、Speed×、分离耗时、F0、推理、混音、模型加载、峰值显存、CPU 占用、分段数。
+- **A/B 试听 / 分段下载 / CSV 导出 / 历史筛选**。
 - **零前端构建**：原生 HTML/CSS/JS，无 CDN、无 Node 依赖。
-- **轻量依赖**：音频解码走 miniaudio，不要求系统安装 FFmpeg。
 
 ## 快速开始
 
@@ -37,11 +48,11 @@ pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements.txt
 ```
 
-如果本机已有可用的 PyTorch 环境（例如 conda `net_sakurain`），可以复用：
+如果本机已有可用 PyTorch 环境（例如 conda `net_sakurain`）：
 
 ```powershell
 C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-packages .venv
-.\.venv\Scripts\python.exe -m pip install miniaudio lameenc faiss-cpu psutil
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 验证：
@@ -57,26 +68,15 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 .\.venv\Scripts\python.exe scripts\download_models.py --check
 ```
 
-会下载并校验：
-
 | 文件 | 用途 | 大小 |
 |---|---|---:|
 | `models/feiyu/FeiyuVoice-RVC-v2.pth` | 大肥鱼 RVC v2 权重 | 52.6 MB |
 | `models/feiyu/FeiyuVoice-RVC-v1.index` | 匹配的 FAISS 索引 | 30.5 MB |
-| `assets/base/contentvec/pytorch_model.bin` | ContentVec 编码器 | 360.8 MB |
+| `assets/base/contentvec/pytorch_model.bin` | ContentVec（Transformers fp16，ModelScope） | 180.4 MB |
 | `assets/base/predictors/rmvpe.pt` | RMVPE 音高模型 | 172.8 MB |
+| `.cache/torch/hub/checkpoints/955717e8-8726e21a.th` | Demucs htdemucs 分离权重 | 80.2 MB |
 
-下载器支持断点续传与 SHA-256 校验；`--model` / `--base` 可只下其中一部分。若 Hugging Face 直连不稳定，默认使用 `hf-mirror.com`，可用 `EASYRVC_HF_ENDPOINT` 覆盖。
-
-如果 378MB 的 ContentVec 下载反复中断，可以改用 190MB 的 fairseq 检查点：
-
-```powershell
-# 下载 hubert_base.pt 后转换为 Transformers 格式
-.\.venv\Scripts\python.exe scripts\convert_contentvec.py assets\base\contentvec\hubert_base.pt
-.\.venv\Scripts\python.exe scripts\download_models.py --check
-```
-
-转换结果会写入 `assets/base/contentvec/pytorch_model.bin`，并生成 `converted.json` 校验标记；`--check` 会识别这条路径。
+`--model` / `--base` / `--separator` 可以只下载其中一部分。ContentVec 默认从 ModelScope 拉取，比 HuggingFace 378 MB 原版更小、更稳定；如果仍失败，可用 `scripts/convert_contentvec.py` 转换 190 MB 的 fairseq `hubert_base.pt`。
 
 ### 3. 启动
 
@@ -88,54 +88,82 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 
 打开 <http://127.0.0.1:7860>。API 文档在 <http://127.0.0.1:7860/docs>。
 
-## 使用
+## 使用说明
 
-1. 拖入或选择一段 **干净人声**（WAV / MP3 / FLAC / OGG；建议 10–60 秒，最长 10 分钟）。
-2. 选择推理设备：
-   - **GPU**：快，适合批量/长音频；
-   - **CPU**：无需显卡，速度较慢但完全可用。
-3. 选择 F0 设备：6GB 显存建议 **CPU**（省显存）；显存充足可选 GPU。
-4. 按需调整音高、索引率、保护、RMS 混合；选择 RMVPE 或轻量 YIN。
-5. 点击 **开始转换**，等待进度完成；试听、下载或去“研究数据”导出记录。
+### 转换台（歌曲 / 纯人声）
 
-### 6GB 显存建议
+1. 拖入音频；带 BGM 的歌选 **歌曲 · 保留伴奏**，干声选 **纯人声**。
+2. 选择推理设备与 F0 设备；6GB 显存建议 F0 = CPU。
+3. 长音频可选 **30 / 60 / 90 / 120 秒**分段；输出方式选“合并为一首”或“同时输出分段”。
+4. 参数：
+   - 索引率 0.3 / 保护 0.33 / RMS 1.0 是模型默认；
+   - 觉得咬字不清时点 **清晰优先**（0.5 / 0.5 / 0.5），或降低索引率、提高保护值。
+5. 开始转换；歌曲模式会先显示“人声分离”，完成后输出立体声 + BGM。
 
-RTX 3060 Laptop 6GB 做非实时翻唱完全够用。优先：
+### TTS 文转声
+
+![EasyRVC TTS](docs/tts.png)
+
+1. 输入最多 1200 字，选择 TTS 引擎和基础声线。
+2. 选择音色转换设备（GPU/CPU）与 F0 设备。
+3. 点击生成；Edge TTS 需要联网，SAPI 完全离线但机械感更强。
+4. 生成完成后试听 / 下载 WAV 或 MP3。
+
+### 变声器
+
+![EasyRVC realtime](docs/realtime.png)
+
+1. 选择麦克风和耳返输出设备（建议耳机/声卡，避免扬声器回授）。
+2. 分段延迟默认 400 ms；追求更低延迟可试 200 ms，CPU 模式通常无法实时。
+3. 点击“启动变声器”，首次会加载模型；说话时观察 MIC/OUT 电平。
+4. 实时面板显示延迟、推理帧、欠载；停止后释放音频设备。
+
+## 设备与性能建议
+
+RTX 3060 Laptop 6GB 实测：
+
+- 歌曲 266 s，Demucs + 5 段 RVC + 混音：总耗时 **46.3 s**，端到端 RTF **0.174**，峰值显存约 **1.0 GB**。
+- 70 s 歌曲，3 段：总耗时 **12.8 s**，RTF **0.182**；其中分离 7.6 s、混音 0.3 s。
+- 10 s TTS 转声：RVC 约 **1.2 s**，RTF **0.29**。
+- 实时变声：400 ms 分段，实测端到端延迟约 **0.65–0.7 s**；GPU 推荐，CPU 可能跟不上。
+
+6GB 省显存建议：
 
 - F0 设备 = **CPU**；
 - 先跑 10–30 秒片段确认参数；
 - 关闭浏览器硬件加速、游戏和其他占显存程序；
-- 如遇 OOM：缩短输入、切 CPU 模式，或降低并发（本工具默认单任务串行）。
+- 长歌用 60 s 分段，避免单段激活过大。
 
 ## 研究数据
 
 ![EasyRVC research dashboard](docs/research.png)
 
-每次任务写入 `data/easyrvc.db`，同时保留输出文件在 `data/jobs/<id>/`。
+每次任务写入 `data/easyrvc.db`，输出保存在 `data/jobs/<id>/`。
 
 | 指标 | 含义 |
 |---|---|
-| `elapsed_s` | 单次 run 的墙钟耗时（不含模型加载） |
-| `rtf` | `elapsed_s / 音频时长`，越低越快；0.5 表示 10 秒音频用 5 秒 |
-| `speed_x` | 音频时长 / 耗时 |
+| `total_s` | 端到端耗时，含分离、分段 RVC、混音（不含模型加载） |
+| `rtf` | `total_s / 音频时长`，越低越快 |
+| `rvc_rtf` | 仅 RVC 推理的 RTF |
+| `separation_s` | Demucs 人声/伴奏分离耗时 |
+| `mix_s` | 人声与伴奏混音耗时 |
 | `f0_s` | 音高提取耗时 |
 | `inference_s` | ContentVec + FAISS + 声码器推理耗时 |
-| `index_s` | FAISS 索引读取/检索耗时 |
-| `peak_vram_mb` | 单次 run 的 PyTorch 峰值 allocated 显存（含已加载模型） |
-| `model_load_s` | 设备切换/模型加载耗时；缓存命中为 0 |
-| `cpu_percent` | run 结束时的系统 CPU 占用（psutil） |
+| `peak_vram_mb` | 单次 run 的 PyTorch 峰值 allocated 显存 |
+| `model_load_s` | 模型加载耗时；缓存命中为 0 |
+| `cpu_percent` | run 结束时的系统 CPU 占用 |
 
-`RTF` 不计模型加载；页面的“总耗时”也不含加载，加载单独展示。这样比较 1/3/5 次 run 时不会被首次加载污染。
-
-CSV：`GET /api/history.csv`，一次 run 一行，方便 pandas / Excel 分析。
+CSV：`GET /api/history.csv`，一次 run 一行。
 
 ## API
+
+### 离线转换
 
 ```http
 POST /api/convert
 Content-Type: multipart/form-data
 
-file=@input.wav
+file=@input.mp3
 device=gpu|cpu
 f0_device=cpu|gpu
 pitch=0
@@ -144,38 +172,68 @@ protect=0.33
 rms_mix=1.0
 f0_method=rmvpe|yin
 runs=1|3|5
-model_id=feiyu
+keep_accompaniment=true|false
+segment_seconds=0|30|60|90|120
+segment_action=merge|separate
+vocal_gain_db=0
+accompaniment_gain_db=0
 ```
 
-返回 `job`；轮询 `GET /api/jobs/{id}`，完成后：
+### TTS
 
+```http
+POST /api/tts
+Content-Type: multipart/form-data
+
+text=你好，我是大肥鱼。
+device=gpu
+f0_device=cpu
+pitch=0
+tts_engine=auto|edge|sapi
+voice=zh-CN-XiaoxiaoNeural
+```
+
+### 实时变声
+
+```http
+GET  /api/realtime/devices
+POST /api/realtime/start
+Content-Type: application/json
+{ "device":"gpu", "f0_device":"cpu", "input_device":1, "output_device":6,
+  "chunk_ms":400, "monitor_gain":1.0, "pitch":0, "index_rate":0.3, "protect":0.33 }
+
+GET  /api/realtime/status
+POST /api/realtime/stop
+```
+
+任务接口：
+
+- `GET /api/jobs/{id}` → 状态 / 进度 / metrics / segments
 - `GET /api/jobs/{id}/audio` → WAV
 - `GET /api/jobs/{id}/audio?format=mp3` → MP3
-- `GET /api/jobs/{id}/input` → 原音频
-- `POST /api/jobs/{id}/cancel` → 取消
-- `GET /api/system` → GPU、模型、资源状态
-- `GET /api/stats` / `GET /api/history` / `GET /api/history.csv`
+- `GET /api/jobs/{id}/segments/{index}/audio` → 分段 WAV
+- `POST /api/jobs/{id}/cancel`
+- `GET /api/system` / `GET /api/stats` / `GET /api/history` / `GET /api/history.csv`
 
 ## 架构
 
 ```
 web/ (vanilla HTML/CSS/JS)
-        │  fetch / FormData
+        │ fetch / FormData
         ▼
 app/main.py  FastAPI routes / static files
         │
-        ├── app/jobs.py     单 worker 队列、进度、取消、结果 URL
-        ├── app/engine.py   设备切换、模型加载、计时、显存统计
-        ├── app/audio.py    miniaudio 解码 / WAV 写入 / 波形 / MP3
-        ├── app/db.py       SQLite jobs 表 + CSV 数据
-        └── app/config.py   模型清单、路径、限制
+        ├── app/jobs.py      单 worker 队列、进度、取消、分段结果
+        ├── app/engine.py    设备切换、分离/分段/混音编排、计时、显存
+        ├── app/separator.py Demucs 分离 + 人声/伴奏混音
+        ├── app/tts.py       Edge TTS / Windows SAPI
+        ├── app/realtime.py  麦克风 PortAudio 实时变声 + 耳返
+        ├── app/audio.py     miniaudio 解码 / 立体声 WAV / 波形 / MP3
+        ├── app/db.py        SQLite jobs 表 + CSV 数据
+        └── app/config.py    模型清单、路径、限制
                 │
                 ▼
 vendor/rvc/  Applio RVC 精简推理核心（MIT）
-   ├── ContentVec (transformers HubertModelWithFinalProj)
-   ├── RMVPE / YIN 音高
-   ├── FAISS 索引检索
-   └── Synthesizer (HiFi-GAN, 40 kHz, RVC v2)
 ```
 
 ## 目录
@@ -184,34 +242,20 @@ vendor/rvc/  Applio RVC 精简推理核心（MIT）
 app/                 FastAPI 后端
 web/                 WebUI
 vendor/rvc/          RVC 推理核心 + Applio LICENSE
-vendor/wheels/       离线安装用的 wheel（可选）
-scripts/             下载、启动脚本
+scripts/             下载、ContentVec 转换、启动脚本
 models/feiyu/        大肥鱼权重、索引、模型 NOTICE
 assets/base/         ContentVec、RMVPE
-data/                SQLite、上传与输出（运行时生成）
 docs/                截图
+data/                SQLite、上传与输出（运行时生成）
 ```
 
-## 已验证
+## 已知限制
 
-本机：**RTX 3060 Laptop 6GB / i7-12700H / 16GB RAM / PyTorch 2.11.0+cu128**。
-
-| 模式 | 输入 | 模型加载 | 转换（均值） | RTF | 峰值显存 |
-|---|---|---:|---:|---:|---:|
-| GPU + RMVPE(CPU)，3 runs | 10.1 s | 7.1 s | 0.839 s | **0.083** | 1034 MB |
-| CPU + RMVPE(CPU)，1 run | 10.1 s | 0.9 s | 5.895 s | **0.583** | — |
-
-GPU 三次 run 分别为 `1.237 s / 0.637 s / 0.643 s`；第一次包含 cuDNN/workspace 预热，后两次稳定在约 0.64 s。GPU 相对 CPU 的实测加速比约 **6–7×**（同输入、同模型、F0 都在 CPU；会随预热和后台负载浮动）。
-
-内容保真抽查：用 Windows 中文听写引擎识别原声与转换结果，原声得到“你好欢迎来到大沸宇的声音实验室”，转换结果得到“你好欢迎来到大随意的声音实验室”——句子主体与节奏保留，目标专名受音色转换影响出现偏差。这是 ASR 的粗略抽查，不是音质评分；请以实际试听为准。
-
-## 限制与注意
-
-- 模型仅限 **个人、非商业用途**；详见 `models/feiyu/NOTICE.md` 与 `NOTICE.md`。
-- 这是离线、非实时工具，不包含实时变声/直播链路。
-- 输入越干净、越接近目标音域，效果越好；伴奏、混响、多人声会明显降低质量。
-- 索引 `.index` 需要 `faiss-cpu`；未安装时仍可转换，但索引检索关闭，音色相似度会下降。
-- 不要用本工具冒充他人或制作欺骗性音频；请取得声音权利人的同意。
+- RVC 只转换人声，不“理解”音乐；歌曲模式必须先分离，否则 BGM 会被当成内容，导致发音模糊且 BGM 消失。现在默认歌曲模式会自动分离并混回。
+- 歌唱咬字受原唱、音域、模型训练集影响。清晰度优先时可试“清晰优先”参数，或降低 `index_rate`。
+- 实时变声是分块推理，默认 400 ms 分段约有 0.65–0.7 s 延迟；CPU 模式通常无法实时。请戴耳机避免啸叫。
+- TTS 的 Edge 引擎需要联网；SAPI 离线但机械感更强。两者的 GPU/CPU 选择作用于后续 RVC 音色转换。
+- 模型仅限 **个人、非商业用途**；Demucs `htdemucs` 权重同样按上游研究/非商业条款使用。详见 `models/feiyu/NOTICE.md` 与 `NOTICE.md`。
 
 ## 许可
 

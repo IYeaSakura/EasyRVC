@@ -29,6 +29,13 @@ the FeiyuVoice model authors, the RVC Project, or Applio.
 - **RMVPE** pitch estimator: <https://github.com/yxlllc/RMVPE>.
 - **FAISS**, **PyTorch**, **Transformers**, **FastAPI**, **miniaudio**, and
   **lameenc** retain their own licenses.
+- **Demucs** separation code is MIT; the `htdemucs` pretrained weights are
+  distributed by Meta for research/non-commercial use. EasyRVC uses them only
+  for local, personal song separation; check the upstream Demucs model terms
+  before commercial use.
+- **Edge TTS** is a client for Microsoft's online speech service; **Windows
+  SAPI** uses the locally installed Windows voices. Their service/voice terms
+  apply in addition to this project's license.
 
 The model weights and the code licenses are separate. An MIT-licensed runtime
 does not make the voice model MIT-licensed.

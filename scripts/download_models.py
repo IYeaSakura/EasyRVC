@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "models" / "feiyu"
 BASE = ROOT / "assets" / "base"
 HF = os.environ.get("EASYRVC_HF_ENDPOINT", "https://hf-mirror.com").rstrip("/")
+TORCH_CACHE = Path(
+    os.environ.get("TORCH_HOME", str(ROOT / ".cache" / "torch"))
+) / "hub" / "checkpoints"
 
 FILES: dict[str, dict] = {
     "pth": {
@@ -52,10 +55,11 @@ FILES: dict[str, dict] = {
     "contentvec": {
         "path": BASE / "contentvec" / "pytorch_model.bin",
         "urls": [
+            "https://modelscope.cn/models/baicai1145/usvc-pretrained/resolve/master/contentvec/pytorch_model.bin",
             f"{HF}/IAHispano/Applio/resolve/main/Resources/embedders/contentvec/pytorch_model.bin",
         ],
-        "size": 378342945,
-        "sha256": "d8dd400e054ddf4e6be75dab5a2549db748cc99e756a097c496c099f65a4854e",
+        "size": 189206647,
+        "sha256": "ffb0dc37941f6ff2b209eb7a90ca6702afb826d4669ffb05afcd54d734854824",
     },
     "rmvpe": {
         "path": BASE / "predictors" / "rmvpe.pt",
@@ -64,6 +68,14 @@ FILES: dict[str, dict] = {
         ],
         "size": 181184272,
         "sha256": "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193",
+    },
+    "separator": {
+        "path": TORCH_CACHE / "955717e8-8726e21a.th",
+        "urls": [
+            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
+        ],
+        "size": 84141911,
+        "sha256": None,
     },
 }
 
@@ -84,27 +96,20 @@ def human(n: float) -> str:
     return f"{n:.1f} GB"
 
 
-def converted_contentvec_valid() -> bool:
-    """Accept the 190 MB fairseq -> Transformers conversion produced locally."""
-    marker = BASE / "contentvec" / "converted.json"
-    path = BASE / "contentvec" / "pytorch_model.bin"
-    if not marker.is_file() or not path.is_file():
-        return False
+def _display(path: Path) -> str:
     try:
-        meta = json.loads(marker.read_text(encoding="utf-8-sig"))
-        return (
-            meta.get("schema") == "easyrvc-contentvec-converted-v1"
-            and path.stat().st_size == int(meta.get("output_size", -1))
-            and sha256(path) == meta.get("output_sha256")
-        )
-    except Exception:
-        return False
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
 
 
 def valid(item: dict) -> bool:
     path: Path = item["path"]
     if not path.is_file() or path.stat().st_size != item["size"]:
         return False
+    if item.get("sha256") is None:
+        print(f"  checking {path.name} size ... OK")
+        return True
     print(f"  checking {path.name} ...", end="", flush=True)
     ok = sha256(path) == item["sha256"]
     print(" OK" if ok else " MISMATCH")
@@ -137,11 +142,8 @@ def _stream(url: str, dest: Path, offset: int, total: int, timeout: int = 90) ->
 def download(item: dict, force: bool = False) -> None:
     path: Path = item["path"]
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not force and item is FILES["contentvec"] and converted_contentvec_valid():
-        print(f"[OK] {path.relative_to(ROOT)} (converted 190 MB checkpoint)")
-        return
     if not force and valid(item):
-        print(f"[OK] {path.relative_to(ROOT)}")
+        print(f"[OK] {_display(path)}")
         return
     if force:
         path.unlink(missing_ok=True)
@@ -169,7 +171,7 @@ def download(item: dict, force: bool = False) -> None:
                 if digest != item["sha256"]:
                     raise RuntimeError(f"SHA256 mismatch: {digest}")
                 part.replace(path)
-                print(f"[OK] {path.relative_to(ROOT)}")
+                print(f"[OK] {_display(path)}")
                 return
             except Exception as exc:
                 errors.append(f"{url}: {exc}")
@@ -196,9 +198,10 @@ def main() -> None:
     except Exception:
         pass
     parser = argparse.ArgumentParser(description="Download EasyRVC model assets")
-    parser.add_argument("--all", action="store_true", help="model + index + ContentVec + RMVPE")
+    parser.add_argument("--all", action="store_true", help="model + index + ContentVec + RMVPE + Demucs")
     parser.add_argument("--model", action="store_true", help="Feiyu weights and index only")
     parser.add_argument("--base", action="store_true", help="ContentVec and RMVPE only")
+    parser.add_argument("--separator", action="store_true", help="Demucs htdemucs weights only")
     parser.add_argument("--check", action="store_true", help="verify existing files only")
     parser.add_argument("--force", action="store_true", help="re-download")
     args = parser.parse_args()
@@ -208,20 +211,18 @@ def main() -> None:
         keys: Iterable[str] = ("pth", "index")
     elif args.base:
         keys = ("contentvec", "rmvpe")
+    elif args.separator:
+        keys = ("separator",)
     else:
-        keys = ("pth", "index", "contentvec", "rmvpe")
+        keys = ("pth", "index", "contentvec", "rmvpe", "separator")
 
     print(f"EasyRVC model downloader | endpoint {HF}")
     if args.check:
         ok = True
         for key in keys:
             item = FILES[key]
-            good = (
-                converted_contentvec_valid()
-                if key == "contentvec" and converted_contentvec_valid()
-                else valid(item)
-            )
-            print(("[OK]   " if good else "[MISS] ") + str(item["path"].relative_to(ROOT)))
+            good = valid(item)
+            print(("[OK]   " if good else "[MISS] ") + _display(item["path"]))
             ok = ok and good
         raise SystemExit(0 if ok else 1)
 

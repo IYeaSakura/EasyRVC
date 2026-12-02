@@ -597,7 +597,7 @@ class Pipeline:
         del sid
         if metrics is not None:
             metrics["pipeline_seconds"] = round(time.perf_counter() - started, 4)
-        if torch.cuda.is_available():
+        if torch.cuda.is_available() and not getattr(self, "realtime", False):
             torch.cuda.empty_cache()
         return audio_opt
 

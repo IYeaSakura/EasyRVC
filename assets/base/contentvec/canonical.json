@@ -1,0 +1,9 @@
+﻿{
+    "output":  "pytorch_model.bin",
+    "source":  "modelscope:baicai1145/usvc-pretrained/contentvec",
+    "schema":  "easyrvc-contentvec-canonical-v1",
+    "output_sha256":  "ffb0dc37941f6ff2b209eb7a90ca6702afb826d4669ffb05afcd54d734854824",
+    "output_size":  189206647,
+    "downloaded_at":  "2026-12-02T21:23:24.5250220+08:00",
+    "format":  "transformers fp16"
+}

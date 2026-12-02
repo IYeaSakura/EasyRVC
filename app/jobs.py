@@ -54,6 +54,12 @@ class JobManager:
         rms_mix: float,
         f0_method: str,
         runs: int,
+        keep_accompaniment: bool = True,
+        vocal_gain_db: float = 0.0,
+        accompaniment_gain_db: float = 0.0,
+        segment_seconds: int = 0,
+        segment_action: str = "merge",
+        extra_params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         job_id = uuid.uuid4().hex[:12]
         directory = JOB_DIR / job_id
@@ -68,7 +74,14 @@ class JobManager:
             "rms_mix": round(float(rms_mix), 3),
             "f0_method": f0_method,
             "runs": int(runs),
+            "keep_accompaniment": bool(keep_accompaniment),
+            "vocal_gain_db": round(float(vocal_gain_db), 2),
+            "accompaniment_gain_db": round(float(accompaniment_gain_db), 2),
+            "segment_seconds": int(segment_seconds),
+            "segment_action": segment_action,
         }
+        if extra_params:
+            params.update(extra_params)
         job = self.db.create(
             {
                 "id": job_id,
@@ -178,6 +191,13 @@ class JobManager:
                 f0_method=str(params.get("f0_method", "rmvpe")),
                 runs=int(params.get("runs", 1)),
                 model_id=job["model_id"],
+                keep_accompaniment=bool(params.get("keep_accompaniment", True)),
+                vocal_gain_db=float(params.get("vocal_gain_db", 0.0)),
+                accompaniment_gain_db=float(
+                    params.get("accompaniment_gain_db", 0.0)
+                ),
+                segment_seconds=int(params.get("segment_seconds", 0)),
+                segment_action=str(params.get("segment_action", "merge")),
             )
             result = self.engine.convert(
                 request,
@@ -237,6 +257,21 @@ class JobManager:
             job["audio_url"] = f"/api/jobs/{job['id']}/audio"
         if job.get("mp3_path"):
             job["mp3_url"] = f"/api/jobs/{job['id']}/audio?format=mp3"
+        metrics = job.get("metrics")
+        if isinstance(metrics, dict):
+            metrics = dict(metrics)
+            raw_segments = metrics.pop("segment_files", [])
+            segments = []
+            for segment in raw_segments:
+                item = dict(segment)
+                item["audio_url"] = (
+                    f"/api/jobs/{job['id']}/segments/{item.get('index', 1)}/audio"
+                )
+                item.pop("path", None)
+                segments.append(item)
+            if segments:
+                job["segments"] = segments
+            job["metrics"] = metrics
         job.pop("input_path", None)
         job.pop("output_path", None)
         job.pop("mp3_path", None)

@@ -77,20 +77,22 @@ def ffmpeg_executable() -> Path | None:
     return None
 
 
-def _decode_miniaudio(path: Path, target_sr: int) -> np.ndarray:
+def _decode_miniaudio(path: Path, target_sr: int, channels: int = 1) -> np.ndarray:
     miniaudio = _miniaudio()
     if miniaudio is None:
         raise AudioError("miniaudio 未安装")
     decoded = miniaudio.decode_file(
         str(path),
         output_format=miniaudio.SampleFormat.SIGNED16,
-        nchannels=1,
+        nchannels=int(channels),
         sample_rate=int(target_sr),
     )
     samples = np.asarray(decoded.samples, dtype=np.int16)
     if samples.size == 0:
         raise AudioError("音频没有可解码的采样")
     audio = samples.astype(np.float32) / 32768.0
+    if channels == 2:
+        return audio.reshape(-1, 2)
     return audio.reshape(-1)
 
 
@@ -149,6 +151,34 @@ def decode_audio(path: str | Path, target_sr: int = 16000) -> np.ndarray:
     raise AudioError("无法解码音频：" + " | ".join(errors))
 
 
+def decode_stereo(path: str | Path, target_sr: int = 44100) -> np.ndarray:
+    """Decode any supported input to float32 stereo (samples, 2)."""
+    path = Path(path)
+    try:
+        return _decode_miniaudio(path, target_sr, channels=2)
+    except Exception as exc:
+        raise AudioError(f"无法解码为立体声: {exc}") from exc
+
+
+def write_wav_stereo(path: str | Path, audio: np.ndarray, sample_rate: int) -> None:
+    """Write interleaved stereo 16-bit PCM WAV."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    audio = np.asarray(audio, dtype=np.float32)
+    if audio.ndim == 1:
+        audio = np.column_stack([audio, audio])
+    audio = np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0)
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    if peak > 0.999:
+        audio = audio * (0.999 / peak)
+    pcm = np.clip(audio * 32767.0, -32768, 32767).astype("<i2")
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(int(sample_rate))
+        handle.writeframes(pcm.tobytes())
+
+
 def read_wav(path: str | Path) -> np.ndarray:
     with wave.open(str(path), "rb") as handle:
         channels = handle.getnchannels()
@@ -200,12 +230,16 @@ def encode_mp3(wav_path: str | Path, mp3_path: str | Path, bitrate: int = 192) -
         import lameenc  # type: ignore
     except Exception as exc:
         raise AudioError("lameenc 未安装，无法导出 MP3") from exc
-    audio = read_wav(wav_path)
     with wave.open(str(wav_path), "rb") as handle:
         sample_rate = handle.getframerate()
+        channels = handle.getnchannels()
+    if channels == 2:
+        audio = decode_stereo(wav_path, int(sample_rate))
+    else:
+        audio = read_wav(wav_path)
     encoder = lameenc.Encoder()
     encoder.set_in_sample_rate(int(sample_rate))
-    encoder.set_channels(1)
+    encoder.set_channels(2 if channels == 2 else 1)
     encoder.set_bit_rate(int(bitrate))
     encoder.set_quality(2)
     pcm = np.clip(audio * 32767.0, -32768, 32767).astype("<i2").tobytes()
@@ -255,7 +289,10 @@ def normalize_peak(audio: np.ndarray, target: float = 0.95) -> np.ndarray:
 
 def waveform_peaks(audio: np.ndarray, buckets: int = 640) -> list[float]:
     """Return normalized absolute peaks for a compact SVG/canvas waveform."""
-    audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+    audio = np.asarray(audio, dtype=np.float32)
+    if audio.ndim > 1:
+        audio = audio.mean(axis=1)
+    audio = audio.reshape(-1)
     audio = np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0)
     if audio.size == 0:
         return [0.0] * buckets

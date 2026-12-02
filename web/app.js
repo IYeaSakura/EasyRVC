@@ -21,6 +21,12 @@
     history: [],
     audioCtx: null,
     busy: false,
+    keepAccompaniment: true,
+    ttsJob: null,
+    ttsBusy: false,
+    ttsTimer: null,
+    realtimeTimer: null,
+    realtimeRunning: false,
   };
 
   const DEFAULTS = { pitch: 0, indexRate: 0.3, protect: 0.33, rmsMix: 1.0, runs: "1", f0Method: "rmvpe" };
@@ -95,6 +101,8 @@
     $$(".tab").forEach((tab) => tab.classList.toggle("is-active", tab.dataset.tab === name));
     $$(".tab-panel").forEach((panel) => panel.classList.toggle("is-active", panel.id === `tab-${name}`));
     if (name === "research") loadResearch();
+    if (name === "realtime") loadRealtimeDevices();
+    if (name === "tts") loadTtsVoices();
     if (history.replaceState) history.replaceState(null, "", `#${name}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -106,7 +114,7 @@
       if (["convert", "research", "about"].includes(name)) activateTab(name);
     });
     const initial = (location.hash || "#convert").replace("#", "");
-    if (["convert", "research", "about"].includes(initial)) activateTab(initial);
+    if (["convert", "tts", "realtime", "research", "about"].includes(initial)) activateTab(initial);
   }
 
   /* ------------------------------------------------------------- system info */
@@ -189,6 +197,16 @@
 
     const contentReady = system.runtime?.assets?.contentvec?.ready;
     const rmvpeReady = system.runtime?.assets?.rmvpe?.ready;
+    const separationReady = Boolean(system.separation?.ready);
+    const songSeg = $('#modeSeg [data-mode="song"]');
+    if (songSeg) {
+      songSeg.disabled = !separationReady;
+      songSeg.title = separationReady ? "Demucs 分离人声，保留伴奏" : "Demucs 未就绪：请在设置中下载";
+    }
+    if (!separationReady && state.keepAccompaniment) {
+      setMode("vocal", false);
+      toast("Demucs 分离模型未就绪，已切换为纯人声模式", "error");
+    }
     const setupBanner = $("#setupBanner");
     const problems = [];
     if (!preferred) problems.push("缺少大肥鱼 RVC 权重");
@@ -216,6 +234,16 @@
     $("#tabCount").textContent = String(system.engine?.load_count || 0);
     restorePreferences();
     updateF0Buttons();
+    loadTtsVoices();
+    if (!cuda) {
+      setTtsDevice("cpu");
+      $$("#rtDeviceSeg .seg").forEach((seg) => {
+        if (seg.dataset.device === "gpu") seg.disabled = true;
+      });
+      $$("#rtF0Seg .seg").forEach((seg) => {
+        if (seg.dataset.f0 === "gpu") seg.disabled = true;
+      });
+    }
   }
 
   /* ------------------------------------------------------------- preferences */
@@ -230,6 +258,9 @@
       runs: $("#runs").value,
       f0Method: $("#f0Method").value,
       model: $("#modelSelect").value,
+      mode: state.keepAccompaniment ? "song" : "vocal",
+      segmentSeconds: $("#segmentSeconds").value,
+      segmentAction: $("#segmentAction").value,
     };
     try { localStorage.setItem("easyrvc.prefs", JSON.stringify(prefs)); } catch { /* ignore */ }
   }
@@ -248,8 +279,32 @@
     if (prefs.runs !== undefined) $("#runs").value = prefs.runs;
     if (prefs.f0Method && !$(`#f0Method option[value="${prefs.f0Method}"]`)?.disabled) $("#f0Method").value = prefs.f0Method;
     if (prefs.model && state.models.some((m) => m.id === prefs.model && m.ready)) $("#modelSelect").value = prefs.model;
+    if (prefs.segmentSeconds !== undefined) $("#segmentSeconds").value = prefs.segmentSeconds;
+    if (prefs.segmentAction !== undefined) $("#segmentAction").value = prefs.segmentAction;
+    updateSegmentHint();
+    setMode(prefs.mode === "vocal" ? "vocal" : "song", false);
     updateSliderLabels();
     updateF0Buttons();
+  }
+
+  function setMode(mode, persist = true) {
+    if (mode === "song" && state.system && !state.system.separation?.ready) mode = "vocal";
+    state.keepAccompaniment = mode !== "vocal";
+    $$("#modeSeg .seg").forEach((seg) => {
+      seg.classList.toggle("is-active", seg.dataset.mode === (state.keepAccompaniment ? "song" : "vocal"));
+    });
+    const hint = $("#modeHint");
+    if (hint) {
+      const ready = state.system?.separation?.ready;
+      if (state.keepAccompaniment) {
+        hint.textContent = ready
+          ? "Demucs 分离人声与伴奏，转换后自动混回原伴奏。"
+          : "Demucs 人声分离未就绪；请先下载分离模型，或切换为纯人声。";
+      } else {
+        hint.textContent = "直接把输入当作干声转换；已有伴奏的歌曲会丢失 BGM。";
+      }
+    }
+    if (persist) savePreferences();
   }
 
   function currentDevice() {
@@ -282,6 +337,21 @@
     if (cpu && currentF0() === "gpu") setF0("cpu", false);
   }
 
+  function updateSegmentHint() {
+    const seconds = Number($("#segmentSeconds").value || 0);
+    const runs = $("#runs");
+    if (seconds > 0) {
+      runs.value = "1";
+      runs.disabled = true;
+      runs.title = "分段模式固定 1 次运行，避免重复处理所有分段";
+      $("#segmentHint").textContent = `每段约 ${seconds}s；优先在低能量处切开，逐段 RVC 后按时间轴合并。`;
+    } else {
+      runs.disabled = false;
+      runs.title = "";
+      $("#segmentHint").textContent = "长音频会优先在低能量处切开，逐段转换后合并；可选同时保留每段文件。";
+    }
+  }
+
   function updateSliderLabels() {
     $("#pitchValue").textContent = $("#pitch").value;
     $("#indexRateValue").textContent = Number($("#indexRate").value).toFixed(2);
@@ -300,6 +370,11 @@
       if (!button || button.disabled) return;
       setF0(button.dataset.f0);
     });
+    $("#modeSeg").addEventListener("click", (event) => {
+      const button = event.target.closest(".seg");
+      if (!button) return;
+      setMode(button.dataset.mode);
+    });
     ["#pitch", "#indexRate", "#protect", "#rmsMix"].forEach((selector) => {
       $(selector).addEventListener("input", () => {
         updateSliderLabels();
@@ -307,10 +382,24 @@
       });
     });
     ["#runs", "#f0Method"].forEach((selector) => $(selector).addEventListener("change", savePreferences));
+    ["#segmentSeconds", "#segmentAction"].forEach((selector) => {
+      $(selector).addEventListener("change", () => {
+        updateSegmentHint();
+        savePreferences();
+      });
+    });
     $("#modelSelect").addEventListener("change", () => {
       const model = state.models.find((m) => m.id === $("#modelSelect").value);
       if (model?.source) $("#modelSource").href = model.source;
       savePreferences();
+    });
+    $("#clarityPreset").addEventListener("click", () => {
+      $("#indexRate").value = "0.5";
+      $("#protect").value = "0.5";
+      $("#rmsMix").value = "0.5";
+      updateSliderLabels();
+      savePreferences();
+      toast("已应用清晰优先参数：索引 0.50 / 保护 0.50 / RMS 0.50");
     });
     $("#resetParams").addEventListener("click", () => {
       $("#pitch").value = DEFAULTS.pitch;
@@ -514,6 +603,9 @@
     form.append("f0_method", $("#f0Method").value);
     form.append("runs", $("#runs").value);
     form.append("model_id", model.id);
+    form.append("keep_accompaniment", state.keepAccompaniment ? "true" : "false");
+    form.append("segment_seconds", $("#segmentSeconds").value);
+    form.append("segment_action", $("#segmentAction").value);
 
     state.busy = true;
     state.job = null;
@@ -621,11 +713,12 @@
   }
 
   function stageIndex(progress) {
-    if (progress < 0.11) return 0;
-    if (progress < 0.17) return 1;
-    if (progress < 0.35) return 2;
-    if (progress < 0.94) return 3;
-    return 4;
+    if (progress < 0.08) return 0;
+    if (progress < 0.45) return 1;
+    if (progress < 0.48) return 2;
+    if (progress < 0.62) return 3;
+    if (progress < 0.93) return 4;
+    return 5;
   }
 
   function setStepper(progress, label) {
@@ -673,22 +766,24 @@
     $("#downloadMp3").href = `/api/jobs/${job.id}/audio?format=mp3`;
     $("#downloadMp3").title = "若 MP3 编码器可用则下载";
 
-    const total = metrics.elapsed_mean_s ?? job.elapsed;
+    const total = metrics.total_s ?? metrics.elapsed_mean_s ?? job.elapsed;
     const values = [
-      ["总耗时", fmt.sec(total), `${metrics.runs || 1} run${Number(metrics.runs || 1) > 1 ? "s" : ""}`],
-      ["RTF", fmt.rtf(metrics.rtf), metrics.rtf ? "越低越快" : "—"],
-      ["Speed", metrics.speed_x ? `${metrics.speed_x}×` : "—", "音频 / 耗时"],
+      ["总耗时", fmt.sec(total), metrics.keep_accompaniment ? "含分离 + 混音" : `${metrics.runs || 1} run${Number(metrics.runs || 1) > 1 ? "s" : ""}`],
+      ["RTF", fmt.rtf(metrics.rtf), metrics.keep_accompaniment ? "端到端 · 含分离" : "越低越快"],
+      ["Speed", metrics.speed_x ? `${metrics.speed_x}×` : "—", "音频 / 总耗时"],
       ["峰值显存", fmt.mb(metrics.peak_vram_mb), metrics.device === "gpu" ? "allocated" : "CPU 模式"],
+      ["人声分离", metrics.keep_accompaniment ? fmt.sec(metrics.separation_s, 2) : "已跳过", metrics.keep_accompaniment ? "Demucs · 伴奏保留" : "纯人声模式"],
       ["F0 提取", fmt.sec(metrics.f0_seconds, 3), `${metrics.f0_device || "cpu"} · ${metrics.f0_method || "rmvpe"}`],
-      ["推理", fmt.sec(metrics.inference_seconds, 3), `${metrics.segments || "—"} 段`],
+      ["声码器推理", fmt.sec(metrics.inference_seconds, 3), `${metrics.segments || "—"} 段 · RVC RTF ${fmt.rtf(metrics.rvc_rtf)}`],
       ["模型加载", metrics.model_load_s ? fmt.sec(metrics.model_load_s) : "已缓存", metrics.faiss_ready ? "FAISS ready" : "FAISS 未安装"],
       ["索引", metrics.index_used ? `ON · ${Number(metrics.index_rate).toFixed(2)}` : "OFF", metrics.index_available ? "可用" : "未启用"],
+      ["混音", metrics.keep_accompaniment ? fmt.sec(metrics.mix_s, 2) : "—", metrics.keep_accompaniment ? "人声 + 原伴奏" : "单声道 WAV"],
     ];
     $("#metricsGrid").innerHTML = values.map(([label, value, sub]) => `
       <div class="metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(sub)}</small></div>
     `).join("");
 
-    $("#resultFootnote").textContent = `${metrics.model_label || "Feiyu"} · ${String(metrics.device || job.device).toUpperCase()} · ${metrics.audio_duration_s || "?"}s 输入 · ${metrics.output_sr || 40000} Hz 输出`;
+    $("#resultFootnote").textContent = `${metrics.model_label || "Feiyu"} · ${String(metrics.device || job.device).toUpperCase()} · ${metrics.audio_duration_s || "?"}s 输入 · ${metrics.output_sr || 40000} Hz ${metrics.keep_accompaniment ? "立体声 + 伴奏" : "单声道"} 输出`;
 
     state.outputPeaks = metrics.waveform || null;
     $("#resultPanel").hidden = false;
@@ -697,6 +792,19 @@
       drawOriginalFromUrl(inputUrl);
       $("#resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
     });
+
+    const segments = job.segments || metrics.segment_files || [];
+    const segmentBlock = $("#segmentBlock");
+    if (segments.length) {
+      segmentBlock.hidden = false;
+      $("#segmentList").innerHTML = segments.map((segment) => `
+        <div class="segment-item">
+          <span>SEG ${String(segment.index).padStart(2, "0")} · ${fmt.sec(segment.duration, 1)}</span>
+          <a href="${segment.audio_url || `/api/jobs/${job.id}/segments/${segment.index}/audio`}" download>下载 ↓</a>
+        </div>`).join("");
+    } else {
+      segmentBlock.hidden = true;
+    }
 
     const runs = job.runs || [];
     const block = $("#benchmarkBlock");
@@ -729,6 +837,271 @@
     } catch {
       drawPlaceholder($("#originalWave"), "#38bdf8");
     }
+  }
+
+  /* ------------------------------------------------------------- TTS */
+  function loadTtsVoices() {
+    const select = $("#ttsVoice");
+    if (!select) return;
+    const info = state.system?.tts;
+    if (!info) return;
+    if (select.options.length && select.dataset.loaded === "1") return;
+    const voices = info.voices || [];
+    select.innerHTML = voices.map((voice) => `<option value="${voice.id}">${voice.name}</option>`).join("");
+    select.dataset.loaded = "1";
+    const edge = $("#ttsEngine option[value=edge]");
+    const sapi = $("#ttsEngine option[value=sapi]");
+    if (edge) edge.disabled = !info.edge;
+    if (sapi) sapi.disabled = !info.sapi;
+    if (!info.edge && info.sapi) $("#ttsEngine").value = "sapi";
+  }
+
+  function setTtsDevice(device) {
+    $$("#ttsDeviceSeg .seg").forEach((seg) => seg.classList.toggle("is-active", seg.dataset.device === device));
+    const gpu = $('#ttsF0Seg [data-f0="gpu"]');
+    const available = Boolean(state.system?.runtime?.gpu?.available);
+    if (gpu) gpu.disabled = device === "cpu" || !available;
+    if (device === "cpu") $$("#ttsF0Seg .seg").forEach((seg) => seg.classList.toggle("is-active", seg.dataset.f0 === "cpu"));
+  }
+
+  function bindTts() {
+    $("#ttsText").addEventListener("input", () => {
+      $("#ttsCount").textContent = `${$("#ttsText").value.length} / 1200`;
+    });
+    $("#ttsPitch").addEventListener("input", () => { $("#ttsPitchValue").textContent = $("#ttsPitch").value; });
+    $("#ttsDeviceSeg").addEventListener("click", (event) => {
+      const button = event.target.closest(".seg");
+      if (button) setTtsDevice(button.dataset.device);
+    });
+    $("#ttsF0Seg").addEventListener("click", (event) => {
+      const button = event.target.closest(".seg");
+      if (!button || button.disabled) return;
+      $$("#ttsF0Seg .seg").forEach((seg) => seg.classList.toggle("is-active", seg === button));
+    });
+    $("#ttsEngine").addEventListener("change", loadTtsVoices);
+    $("#ttsBtn").addEventListener("click", startTts);
+  }
+
+  async function startTts() {
+    if (state.ttsBusy) return;
+    const text = $("#ttsText").value.trim();
+    if (!text) { toast("先输入要说的文字", "error"); return; }
+    if (!state.system?.models?.feiyu?.ready) { toast("模型未就绪", "error"); return; }
+    const form = new FormData();
+    form.append("text", text);
+    form.append("device", $('#ttsDeviceSeg .seg.is-active')?.dataset.device || "cpu");
+    form.append("f0_device", $('#ttsF0Seg .seg.is-active')?.dataset.f0 || "cpu");
+    form.append("pitch", $("#ttsPitch").value);
+    form.append("index_rate", "0.3");
+    form.append("protect", "0.33");
+    form.append("rms_mix", "1");
+    form.append("f0_method", state.system?.runtime?.assets?.rmvpe?.ready ? "rmvpe" : "yin");
+    form.append("tts_engine", $("#ttsEngine").value);
+    form.append("voice", $("#ttsVoice").value);
+    state.ttsBusy = true;
+    $("#ttsBtn").disabled = true;
+    $("#ttsEmpty").hidden = true;
+    $("#ttsResult").hidden = true;
+    $("#ttsProgress").hidden = false;
+    $("#ttsFill").style.width = "4%";
+    $("#ttsPercent").textContent = "4%";
+    $("#ttsStage").textContent = "正在合成基础语音…";
+    $("#ttsStatusLabel").textContent = "SYNTHESIZING";
+    try {
+      const payload = await api("/api/tts", { method: "POST", body: form });
+      state.ttsJob = payload.job;
+      $("#ttsFill").style.width = "12%";
+      $("#ttsStage").textContent = "已合成，等待音色转换…";
+      pollTts(payload.job.id);
+    } catch (error) {
+      resetTts();
+      toast(error.message, "error");
+    }
+  }
+
+  async function pollTts(jobId) {
+    try {
+      const job = await api(`/api/jobs/${jobId}`);
+      state.ttsJob = job;
+      const progress = Number(job.progress || 0);
+      $("#ttsFill").style.width = `${Math.max(12, progress * 100)}%`;
+      $("#ttsPercent").textContent = fmt.pct(progress);
+      $("#ttsStage").textContent = job.stage || "转换中…";
+      if (job.status === "done") {
+        state.ttsBusy = false;
+        $("#ttsBtn").disabled = false;
+        $("#ttsProgress").hidden = true;
+        renderTtsResult(job);
+        toast("大肥鱼语音已生成", "success");
+        return;
+      }
+      if (["failed", "cancelled", "interrupted"].includes(job.status)) {
+        resetTts();
+        toast(job.error || "TTS 转换失败", "error");
+        return;
+      }
+      state.ttsTimer = setTimeout(() => pollTts(jobId), 700);
+    } catch (error) {
+      resetTts();
+      toast(error.message, "error");
+    }
+  }
+
+  function resetTts() {
+    state.ttsBusy = false;
+    $("#ttsBtn").disabled = false;
+    $("#ttsProgress").hidden = true;
+    $("#ttsEmpty").hidden = false;
+    $("#ttsStatusLabel").textContent = "READY";
+    if (state.ttsTimer) clearTimeout(state.ttsTimer);
+  }
+
+  function renderTtsResult(job) {
+    const m = job.metrics || {};
+    const url = job.audio_url || `/api/jobs/${job.id}/audio`;
+    $("#ttsAudio").src = url;
+    $("#ttsDownloadWav").href = url;
+    $("#ttsDownloadMp3").href = `/api/jobs/${job.id}/audio?format=mp3`;
+    $("#ttsStatusLabel").textContent = "COMPLETE";
+    const metrics = [
+      ["总耗时", fmt.sec(m.total_s ?? job.elapsed)],
+      ["RTF", fmt.rtf(m.rtf)],
+      ["音色推理", fmt.sec(m.inference_seconds, 2)],
+      ["峰值显存", fmt.mb(m.peak_vram_mb)],
+    ];
+    $("#ttsMetrics").innerHTML = metrics.map(([k, v]) => `<div class="metric"><span>${k}</span><strong>${v}</strong></div>`).join("");
+    const params = job.params || {};
+    $("#ttsEcho").textContent = `${params.tts_engine || "TTS"} · ${params.tts_voice || ""} · ${deviceLabel(m.device || job.device)} · ${params.tts_text || ""}`;
+    $("#ttsResult").hidden = false;
+    $("#ttsStatusLabel").textContent = "COMPLETE";
+  }
+
+  function deviceLabel(device) {
+    return device === "gpu" ? "GPU" : "CPU";
+  }
+
+  /* ------------------------------------------------------------- realtime */
+  async function loadRealtimeDevices() {
+    try {
+      const info = await api("/api/realtime/devices");
+      const input = $("#rtInput");
+      const output = $("#rtOutput");
+      if (!info.available) {
+        $("#rtDeviceState").textContent = "音频设备不可用";
+        return;
+      }
+      input.innerHTML = info.inputs.map((d) => `<option value="${d.index}" ${d.index === info.default_input ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.hostapi)}</option>`).join("") || "<option>无输入设备</option>";
+      output.innerHTML = info.outputs.map((d) => `<option value="${d.index}" ${d.index === info.default_output ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.hostapi)}</option>`).join("") || "<option>无输出设备</option>";
+      $("#rtDeviceState").textContent = "已检测";
+    } catch (error) {
+      $("#rtDeviceState").textContent = "检测失败";
+      toast(error.message, "error");
+    }
+  }
+
+  function bindRealtime() {
+    $("#rtPitch").addEventListener("input", () => { $("#rtPitchValue").textContent = $("#rtPitch").value; });
+    $("#rtIndex").addEventListener("input", () => { $("#rtIndexValue").textContent = Number($("#rtIndex").value).toFixed(2); });
+    $("#rtProtect").addEventListener("input", () => { $("#rtProtectValue").textContent = Number($("#rtProtect").value).toFixed(2); });
+    $("#rtDeviceSeg").addEventListener("click", (event) => {
+      const button = event.target.closest(".seg");
+      if (!button) return;
+      $$("#rtDeviceSeg .seg").forEach((seg) => seg.classList.toggle("is-active", seg === button));
+      const gpu = $('#rtF0Seg [data-f0="gpu"]');
+      if (gpu) gpu.disabled = button.dataset.device === "cpu" || !state.system?.runtime?.gpu?.available;
+      if (button.dataset.device === "cpu") $$("#rtF0Seg .seg").forEach((seg) => seg.classList.toggle("is-active", seg.dataset.f0 === "cpu"));
+    });
+    $("#rtF0Seg").addEventListener("click", (event) => {
+      const button = event.target.closest(".seg");
+      if (!button || button.disabled) return;
+      $$("#rtF0Seg .seg").forEach((seg) => seg.classList.toggle("is-active", seg === button));
+    });
+    $("#rtStart").addEventListener("click", startRealtime);
+    $("#rtStop").addEventListener("click", stopRealtime);
+  }
+
+  async function startRealtime() {
+    if (state.realtimeRunning) return;
+    const input = Number($("#rtInput").value);
+    const output = Number($("#rtOutput").value);
+    if (!Number.isInteger(input) || !Number.isInteger(output)) {
+      toast("请选择麦克风和耳返输出设备", "error");
+      return;
+    }
+    $("#rtStart").disabled = true;
+    $("#rtLiveLabel").textContent = "正在加载模型 / 打开设备…";
+    try {
+      const payload = {
+        device: $('#rtDeviceSeg .seg.is-active')?.dataset.device || "cpu",
+        f0_device: $('#rtF0Seg .seg.is-active')?.dataset.f0 || "cpu",
+        input_device: input,
+        output_device: output,
+        chunk_ms: Number($("#rtChunk").value),
+        monitor_gain: Number($("#rtMonitor").value),
+        pitch: Number($("#rtPitch").value),
+        index_rate: Number($("#rtIndex").value),
+        protect: Number($("#rtProtect").value),
+        rms_mix: 1.0,
+      };
+      const status = await api("/api/realtime/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      state.realtimeRunning = true;
+      $("#rtStop").disabled = false;
+      $("#rtOrb").classList.add("is-live");
+      $("#rtLiveLabel").textContent = "LIVE · 戴耳机试听";
+      updateRealtime(status.status || status);
+      state.realtimeTimer = setInterval(pollRealtime, 500);
+      toast("变声器已启动，请戴耳机", "success");
+    } catch (error) {
+      $("#rtStart").disabled = false;
+      $("#rtLiveLabel").textContent = "启动失败";
+      toast(error.message, "error");
+    }
+  }
+
+  async function pollRealtime() {
+    try {
+      const status = await api("/api/realtime/status");
+      updateRealtime(status);
+      if (!status.running) {
+        stopRealtimeUI();
+        if (status.error) toast(status.error, "error");
+      }
+    } catch {
+      stopRealtimeUI();
+    }
+  }
+
+  function updateRealtime(status) {
+    if (!status) return;
+    const inLevel = Math.min(100, Number(status.in_level || 0) * 300);
+    const outLevel = Math.min(100, Number(status.out_level || 0) * 300);
+    $("#rtInLevel").style.width = `${inLevel}%`;
+    $("#rtOutLevel").style.width = `${outLevel}%`;
+    $("#rtState").textContent = status.running ? "LIVE" : "IDLE";
+    const stats = [
+      ["延迟", `${status.latency_ms || "—"} ms`],
+      ["推理帧", status.chunks ?? "—"],
+      ["欠载", status.underruns ?? "—"],
+      ["设备", `${deviceLabel(status.device)} · F0 ${String(status.f0_device || "").toUpperCase()}`],
+    ];
+    $("#rtStats").innerHTML = stats.map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join("");
+  }
+
+  async function stopRealtime() {
+    try { await api("/api/realtime/stop", { method: "POST" }); } catch { /* ignore */ }
+    stopRealtimeUI();
+  }
+
+  function stopRealtimeUI() {
+    state.realtimeRunning = false;
+    $("#rtStart").disabled = false;
+    $("#rtStop").disabled = true;
+    $("#rtOrb").classList.remove("is-live");
+    $("#rtLiveLabel").textContent = "已停止";
+    $("#rtInLevel").style.width = "0%";
+    $("#rtOutLevel").style.width = "0%";
+    if (state.realtimeTimer) clearInterval(state.realtimeTimer);
+    state.realtimeTimer = null;
   }
 
   /* ------------------------------------------------------------- research */
@@ -891,6 +1264,8 @@
     bindControls();
     bindFileInput();
     bindResearch();
+    bindTts();
+    bindRealtime();
     updateSliderLabels();
     drawPlaceholder($("#inputWave"), "#38bdf8");
     await loadSystem();
