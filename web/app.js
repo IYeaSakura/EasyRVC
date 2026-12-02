@@ -149,9 +149,8 @@
     $("#deviceHint").textContent = cuda
       ? `${gpuName} · ${system.runtime?.cuda_stats?.vram_total_mb || "?"} MB 显存`
       : `CPU · ${system.runtime?.cpu_count || "?"} 线程`;
-    $("#footerGpu").textContent = cuda ? gpuName : "CPU only";
-    const foot = document.querySelector(".footer span:last-child");
-    if (foot) foot.innerHTML = `PyTorch ${gpu.torch || "—"} · FastAPI · ${cuda ? gpuName : "CPU only"}`;
+    const footer = $("#footerGpu");
+    if (footer) footer.textContent = `PyTorch ${gpu.torch || "—"} · ${cuda ? gpuName : "CPU only"}`;
 
     const gpuSeg = $('#deviceSeg [data-device="gpu"]');
     if (gpuSeg) {
@@ -182,17 +181,6 @@
     modelSelect.disabled = !preferred;
 
     const active = state.models.find((m) => m.id === modelSelect.value) || preferred;
-    const modelState = $("#modelState");
-    modelState.classList.remove("is-good", "is-bad");
-    if (active?.ready) {
-      modelState.classList.add("is-good");
-      modelState.innerHTML = `<span class="mini-dot"></span> 就绪 · ${active.checkpoint?.sample_rate || active.sample_rate || 40000} Hz · ${active.checkpoint?.version || "v2"}`;
-      $("#modelBadge").textContent = (active.checkpoint?.version || "v2").toUpperCase();
-    } else {
-      modelState.classList.add("is-bad");
-      modelState.innerHTML = `<span class="mini-dot"></span> 权重未就绪`;
-      $("#modelBadge").textContent = "—";
-    }
     if (active?.source) $("#modelSource").href = active.source;
 
     const contentReady = system.runtime?.assets?.contentvec?.ready;
@@ -235,6 +223,7 @@
     restorePreferences();
     updateF0Buttons();
     populateModelSelects();
+    updateActiveModelInfo();
     renderModelLibrary();
     loadTtsVoices();
     if (!cuda) {
@@ -287,6 +276,25 @@
     setMode(prefs.mode === "vocal" ? "vocal" : "song", false);
     updateSliderLabels();
     updateF0Buttons();
+  }
+
+  function updateActiveModelInfo() {
+    const modelSelect = $("#modelSelect");
+    const active = state.models.find((m) => m.id === modelSelect.value) || state.models.find((m) => m.ready);
+    const modelState = $("#modelState");
+    if (!modelState) return;
+    modelState.classList.remove("is-good", "is-bad");
+    if (active?.ready) {
+      modelState.classList.add("is-good");
+      modelState.innerHTML = `<span class="mini-dot"></span> 就绪 · ${active.checkpoint?.sample_rate || active.sample_rate || 40000} Hz · ${active.checkpoint?.version || "v2"}`;
+      if ($("#modelBadge")) $("#modelBadge").textContent = (active.checkpoint?.version || "v2").toUpperCase();
+    } else {
+      modelState.classList.add("is-bad");
+      modelState.innerHTML = `<span class="mini-dot"></span> 权重未就绪`;
+      if ($("#modelBadge")) $("#modelBadge").textContent = "—";
+    }
+    if (active?.source && $("#modelSource")) $("#modelSource").href = active.source;
+    if ($("#modelDescription")) $("#modelDescription").textContent = active?.description || "";
   }
 
   function setMode(mode, persist = true) {
@@ -391,8 +399,7 @@
       });
     });
     $("#modelSelect").addEventListener("change", () => {
-      const model = state.models.find((m) => m.id === $("#modelSelect").value);
-      if (model?.source) $("#modelSource").href = model.source;
+      updateActiveModelInfo();
       savePreferences();
     });
     $("#clarityPreset").addEventListener("click", () => {
@@ -677,8 +684,9 @@
         finishBusy();
         renderResult(job);
         setTimeout(() => { $("#progressPanel").hidden = true; }, 700);
-        toast("转换完成，大肥鱼上线", "success");
+        toast("转换完成", "success");
         loadResearch();
+        loadRecentSidebar();
         return;
       }
       if (["failed", "cancelled", "interrupted"].includes(job.status)) {
@@ -1134,6 +1142,44 @@
     state.realtimeTimer = null;
   }
 
+  /* ------------------------------------------------------------- recent */
+  async function loadRecentSidebar() {
+    const box = $("#recentList");
+    if (!box) return;
+    try {
+      const payload = await api("/api/history?limit=5");
+      const jobs = (payload.jobs || []).filter((job) => job.status === "done");
+      if (!jobs.length) {
+        box.innerHTML = `<div class="empty-note">暂无记录</div>`;
+        return;
+      }
+      box.innerHTML = jobs.map((job) => `
+        <div class="recent-item" data-job="${job.id}">
+          <div><strong>${escapeHtml(job.input_name || "audio")}</strong><small>${escapeHtml(job.model_label || "Feiyu")} · ${fmt.time(job.created_at)}</small></div>
+          <div style="text-align:right"><small>${fmt.rtf(job.metrics?.rtf)}</small><small>${String(job.device).toUpperCase()}</small></div>
+        </div>`).join("");
+      box.querySelectorAll(".recent-item").forEach((row) => {
+        row.addEventListener("click", () => openRecent(row.dataset.job));
+      });
+    } catch {
+      box.innerHTML = `<div class="empty-note">读取失败</div>`;
+    }
+  }
+
+  async function openRecent(jobId) {
+    try {
+      const job = await api(`/api/jobs/${jobId}`);
+      state.job = job;
+      state.outputPeaks = null;
+      $("#progressPanel").hidden = true;
+      renderResult(job);
+      activateTab("convert");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+
   /* ------------------------------------------------------------- research */
   async function loadResearch() {
     await Promise.all([loadStats(), loadHistory()]);
@@ -1303,6 +1349,7 @@
       const stats = await api("/api/stats");
       $("#tabCount").textContent = String(stats.total || 0);
     } catch { /* ignore */ }
+    loadRecentSidebar();
     setInterval(() => {
       if (document.querySelector('#tab-research.is-active')) loadStats();
     }, 30000);
