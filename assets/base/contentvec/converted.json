@@ -1,0 +1,10 @@
+{
+  "schema": "easyrvc-contentvec-converted-v1",
+  "source": "hubert_base.pt",
+  "source_size": 189507909,
+  "output": "pytorch_model.bin",
+  "output_size": 378356791,
+  "output_sha256": "374074978e1fbd97997637f86a7ac593c3958f30a56bd11651a5d862555a829c",
+  "converted_at": "2026-12-02T20:05:31.5114876+08:00",
+  "converter": "scripts/convert_contentvec.py"
+}

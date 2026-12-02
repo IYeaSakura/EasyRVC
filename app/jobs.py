@@ -1,0 +1,264 @@
+"""Single-worker conversion queue with persistent research records."""
+
+from __future__ import annotations
+
+import queue
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .audio import AudioError, encode_mp3, probe_audio
+from .config import JOB_DIR, ModelState
+from .db import Database
+from .engine import (
+    ConversionCancelled,
+    ConversionRequest,
+    EngineError,
+    RVCEngine,
+)
+
+
+def _utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class JobManager:
+    def __init__(self, db: Database, engine: RVCEngine):
+        self.db = db
+        self.engine = engine
+        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._cancelled: set[str] = set()
+        self._lock = threading.RLock()
+        self._worker = threading.Thread(
+            target=self._run, name="easyrvc-worker", daemon=True
+        )
+        self._stopping = False
+        self._last_progress: dict[str, tuple[str, float, float]] = {}
+        self._worker.start()
+
+    # ------------------------------------------------------------------ queue
+    def create(
+        self,
+        *,
+        input_path: Path,
+        input_name: str,
+        model: ModelState,
+        device: str,
+        f0_device: str,
+        pitch: int,
+        index_rate: float,
+        protect: float,
+        rms_mix: float,
+        f0_method: str,
+        runs: int,
+    ) -> dict[str, Any]:
+        job_id = uuid.uuid4().hex[:12]
+        directory = JOB_DIR / job_id
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / ("input" + Path(input_name).suffix.lower())
+        if input_path != target:
+            input_path.replace(target)
+        params = {
+            "pitch": int(pitch),
+            "index_rate": round(float(index_rate), 3),
+            "protect": round(float(protect), 3),
+            "rms_mix": round(float(rms_mix), 3),
+            "f0_method": f0_method,
+            "runs": int(runs),
+        }
+        job = self.db.create(
+            {
+                "id": job_id,
+                "status": "queued",
+                "stage": "排队中",
+                "progress": 0.0,
+                "device": device,
+                "f0_device": f0_device,
+                "model_id": model.id,
+                "model_label": model.manifest.get("name", model.id),
+                "input_name": Path(input_name).name,
+                "input_path": str(target),
+                "params": params,
+            }
+        )
+        self._queue.put(job_id)
+        return job
+
+    def cancel(self, job_id: str) -> bool:
+        with self._lock:
+            job = self.db.get(job_id)
+            if not job:
+                return False
+            if job["status"] in ("done", "failed", "cancelled", "interrupted"):
+                return False
+            self._cancelled.add(job_id)
+        if job["status"] == "queued":
+            self.db.update(
+                job_id,
+                status="cancelled",
+                stage="已取消",
+                error="用户取消",
+                progress=0.0,
+            )
+        return True
+
+    def is_cancelled(self, job_id: str) -> bool:
+        with self._lock:
+            return job_id in self._cancelled
+
+    def submit_cancel(self, job_id: str) -> bool:
+        return self.cancel(job_id)
+
+    def shutdown(self) -> None:
+        self._stopping = True
+        self._queue.put(None)
+        self._worker.join(timeout=5)
+
+    # ----------------------------------------------------------------- worker
+    def _run(self) -> None:
+        while True:
+            job_id = self._queue.get()
+            if job_id is None:
+                return
+            job = self.db.get(job_id)
+            if not job:
+                continue
+            if job["status"] == "cancelled":
+                continue
+            self._process(job)
+
+    def _progress(self, job_id: str, stage: str, fraction: float, detail: str) -> None:
+        now = time.monotonic()
+        with self._lock:
+            previous = self._last_progress.get(job_id)
+            if previous:
+                last_stage, last_value, last_at = previous
+                if stage == last_stage and fraction - last_value < 0.015 and now - last_at < 0.6:
+                    return
+            self._last_progress[job_id] = (stage, fraction, now)
+        self.db.update(
+            job_id,
+            status="running",
+            stage=detail,
+            progress=max(0.0, min(1.0, fraction)),
+        )
+
+    def _process(self, job: dict[str, Any]) -> None:
+        job_id = job["id"]
+        started = time.perf_counter()
+        directory = JOB_DIR / job_id
+        output_path = directory / "output.wav"
+        params = job.get("params") or {}
+
+        try:
+            self.db.update(
+                job_id,
+                status="running",
+                stage="准备输入音频…",
+                progress=0.01,
+            )
+            try:
+                info = probe_audio(job["input_path"])
+                self.db.update(job_id, input_duration=round(info.duration, 3))
+            except Exception:
+                pass
+
+            request = ConversionRequest(
+                input_path=Path(job["input_path"]),
+                output_path=output_path,
+                device=job["device"],
+                f0_device=job["f0_device"],
+                pitch=int(params.get("pitch", 0)),
+                index_rate=float(params.get("index_rate", 0.3)),
+                protect=float(params.get("protect", 0.33)),
+                rms_mix=float(params.get("rms_mix", 1.0)),
+                f0_method=str(params.get("f0_method", "rmvpe")),
+                runs=int(params.get("runs", 1)),
+                model_id=job["model_id"],
+            )
+            result = self.engine.convert(
+                request,
+                progress=lambda stage, fraction, detail: self._progress(
+                    job_id, stage, fraction, detail
+                ),
+                cancel=lambda: self.is_cancelled(job_id),
+            )
+            elapsed = time.perf_counter() - started
+            self.db.update(
+                job_id,
+                status="done",
+                stage="转换完成",
+                progress=1.0,
+                output_path=str(result.output_path),
+                metrics=result.metrics,
+                runs=result.runs,
+                elapsed=elapsed,
+                input_duration=result.metrics.get("audio_duration_s", 0),
+            )
+        except ConversionCancelled:
+            self.db.update(
+                job_id,
+                status="cancelled",
+                stage="已取消",
+                error="用户取消",
+                elapsed=time.perf_counter() - started,
+            )
+        except (EngineError, AudioError) as exc:
+            self.db.update(
+                job_id,
+                status="failed",
+                stage="转换失败",
+                error=str(exc),
+                elapsed=time.perf_counter() - started,
+            )
+        except Exception as exc:  # unexpected failure is still a recorded result
+            self.db.update(
+                job_id,
+                status="failed",
+                stage="转换失败",
+                error=f"{type(exc).__name__}: {exc}",
+                elapsed=time.perf_counter() - started,
+            )
+        finally:
+            with self._lock:
+                self._cancelled.discard(job_id)
+                self._last_progress.pop(job_id, None)
+
+    # --------------------------------------------------------------- read API
+    @staticmethod
+    def public(job: dict[str, Any]) -> dict[str, Any]:
+        job = dict(job)
+        if job.get("input_path"):
+            job["input_url"] = f"/api/jobs/{job['id']}/input"
+        if job.get("output_path"):
+            job["audio_url"] = f"/api/jobs/{job['id']}/audio"
+        if job.get("mp3_path"):
+            job["mp3_url"] = f"/api/jobs/{job['id']}/audio?format=mp3"
+        job.pop("input_path", None)
+        job.pop("output_path", None)
+        job.pop("mp3_path", None)
+        return job
+
+    def get(self, job_id: str) -> dict[str, Any] | None:
+        job = self.db.get(job_id)
+        return self.public(job) if job else None
+
+    def list(self, limit: int = 50, offset: int = 0, device: str | None = None, status: str | None = None) -> list[dict[str, Any]]:
+        return [self.public(job) for job in self.db.list(limit, offset, device, status)]
+
+    def ensure_mp3(self, job: dict[str, Any]) -> Path | None:
+        output = job.get("output_path")
+        if not output:
+            return None
+        mp3_path = Path(output).with_suffix(".mp3")
+        if mp3_path.is_file() and mp3_path.stat().st_size > 0:
+            return mp3_path
+        try:
+            encode_mp3(output, mp3_path)
+            self.db.update(job["id"], mp3_path=str(mp3_path))
+            return mp3_path
+        except Exception:
+            return None

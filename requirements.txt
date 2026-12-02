@@ -1,0 +1,16 @@
+# EasyRVC runtime dependencies.
+# PyTorch is intentionally not pinned to a CUDA build here: install the wheel
+# that matches your driver first, then install this file.
+torch>=2.7
+torchaudio>=2.7
+transformers>=4.40,<6
+numpy>=1.26,<3
+scipy>=1.11
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+requests>=2.31
+miniaudio>=1.60
+lameenc>=1.7
+faiss-cpu>=1.7
+psutil>=5.9

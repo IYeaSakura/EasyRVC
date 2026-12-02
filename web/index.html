@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#080c11" />
+  <title>EasyRVC · 大肥鱼声音实验室</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css?v=1" />
+</head>
+<body>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="EasyRVC 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none">
+            <path d="M7 22c0-7 5.6-12 12.8-12 5.3 0 9.2 2.6 11.5 6.2L38 12v20l-6.7-4.2C29 31.4 25.1 34 19.8 34 12.6 34 7 29 7 22Z" fill="currentColor" opacity=".18"/>
+            <path d="M8.5 22c0-6.2 5-10.7 11.5-10.7 4.7 0 8.2 2.3 10.3 5.5L36 13.6v16.8l-5.7-3.2C28.2 30.4 24.7 32.7 20 32.7 13.5 32.7 8.5 28.2 8.5 22Z" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="18" cy="20.5" r="1.6" fill="currentColor"/>
+            <path d="M12 26c2.8 1.8 5.5 2.5 8.2 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M28 18.5c1.3 1.8 1.3 4.2 0 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+          </svg>
+        </span>
+        <span class="brand-type">
+          <strong>EasyRVC</strong>
+          <small>VOICE LAB</small>
+        </span>
+      </a>
+
+      <nav class="tabs" aria-label="主导航">
+        <button class="tab is-active" data-tab="convert">转换台</button>
+        <button class="tab" data-tab="research">研究数据 <span class="tab-count" id="tabCount">0</span></button>
+        <button class="tab" data-tab="about">关于</button>
+      </nav>
+
+      <div class="top-actions">
+        <div class="status-pill" id="gpuStatus" title="CUDA 状态">
+          <span class="status-dot"></span>
+          <span id="gpuStatusText">检测中</span>
+        </div>
+        <a class="icon-link" href="/docs" target="_blank" rel="noreferrer" title="API 文档">API</a>
+      </div>
+    </header>
+
+    <main>
+      <!-- ============================ CONVERT ============================ -->
+      <section class="tab-panel is-active" id="tab-convert">
+        <div class="hero">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="pulse-dot"></span> RVC VOICE LAB <span class="slash">/</span> LOCAL INFERENCE</div>
+            <h1>把任何声音，<br /><span class="gradient-text">变成大肥鱼。</span></h1>
+            <p class="hero-lead">
+              上传一段干净人声，选择 GPU 或 CPU，剩下的交给 RVC。
+              本地推理、不上传云端，并把每一次转换的耗时、RTF 与显存占用写进研究记录。
+            </p>
+            <div class="hero-tags">
+              <span>40 kHz</span>
+              <span>RVC v2</span>
+              <span>GPU / CPU</span>
+              <span>本地运行</span>
+            </div>
+          </div>
+
+          <aside class="model-hero" id="modelHero">
+            <div class="model-orbit" aria-hidden="true">
+              <span class="orbit-ring"></span>
+              <span class="orbit-ring orbit-ring-2"></span>
+              <div class="fish-orb">
+                <svg viewBox="0 0 120 120" fill="none">
+                  <path d="M12 60c0-18 14-32 34-32 14 0 25 6 32 16l24-15v62l-24-15c-7 10-18 16-32 16-20 0-34-14-34-32Z" fill="url(#fishGrad)"/>
+                  <path d="M20 60c0-14 11-25 26-25 11 0 20 5 26 13l16-10v44l-16-10c-6 8-15 13-26 13-15 0-26-11-26-25Z" fill="#071016" opacity=".22"/>
+                  <circle cx="49" cy="53" r="4" fill="#ecfffc"/>
+                  <circle cx="50.4" cy="51.6" r="1.4" fill="#071016"/>
+                  <path d="M31 72c7 3 14 4 21 2" stroke="#071016" stroke-width="3" stroke-linecap="round"/>
+                  <path d="M78 48c3 4 3 8 0 12" stroke="#ecfffc" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+                  <defs>
+                    <linearGradient id="fishGrad" x1="12" y1="28" x2="104" y2="94" gradientUnits="userSpaceOnUse">
+                      <stop stop-color="#2dd4bf"/><stop offset=".52" stop-color="#38bdf8"/><stop offset="1" stop-color="#a78bfa"/>
+                    </linearGradient>
+                  </defs>
+                </svg>
+              </div>
+            </div>
+            <div class="model-meta">
+              <div class="model-kicker">ACTIVE VOICE</div>
+              <h2>大肥鱼 <span>Feiyu v2</span></h2>
+              <p>W61 权重 · 40 kHz · 单歌手</p>
+              <div class="model-state" id="modelState"><span class="mini-dot"></span> 检查模型中</div>
+              <div class="model-links">
+                <a id="modelSource" href="https://huggingface.co/Esmerubphire/FeiyuVoice-RVC" target="_blank" rel="noreferrer">模型来源</a>
+                <span>·</span>
+                <button class="linkish" id="modelDetailsBtn">使用说明</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <div class="setup-banner" id="setupBanner" hidden>
+          <strong>模型文件尚未就绪</strong>
+          <span id="setupBannerText">请运行安装脚本下载模型权重。</span>
+          <button class="text-btn" id="setupRefresh">重新检测</button>
+        </div>
+
+        <div class="workspace">
+          <section class="panel input-panel">
+            <div class="panel-head">
+              <div><span class="step-no">01</span> 输入音频</div>
+              <span class="panel-note" id="fileMeta">WAV · MP3 · FLAC · OGG</span>
+            </div>
+
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖入音频">
+              <input type="file" id="fileInput" accept=".wav,.mp3,.flac,.ogg,.oga,audio/*" hidden />
+              <div class="drop-icon">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="drop-title">拖入一段人声，或 <span>点击选择</span></div>
+              <div class="drop-sub">建议 10–60 秒干净干声；最长 10 分钟，最大 80 MB</div>
+            </div>
+
+            <div class="file-card" id="fileCard" hidden>
+              <div class="file-top">
+                <div class="file-icon">
+                  <svg viewBox="0 0 24 24" fill="none"><path d="M9 18V6l10-2v12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" stroke="currentColor" stroke-width="1.6"/><circle cx="16.5" cy="16" r="2.5" stroke="currentColor" stroke-width="1.6"/></svg>
+                </div>
+                <div class="file-name-wrap">
+                  <div class="file-name" id="fileName">audio.wav</div>
+                  <div class="file-sub" id="fileSub">—</div>
+                </div>
+                <button class="ghost-btn" id="removeFile" title="移除音频">移除</button>
+              </div>
+              <canvas class="wave-canvas" id="inputWave" height="96"></canvas>
+              <audio id="inputAudio" controls preload="metadata"></audio>
+            </div>
+
+            <div class="device-grid">
+              <div class="field">
+                <label class="field-label">推理设备 <span>DEVICE</span></label>
+                <div class="segmented" id="deviceSeg">
+                  <button class="seg is-active" data-device="gpu">
+                    <span class="seg-icon">◈</span> GPU
+                  </button>
+                  <button class="seg" data-device="cpu">
+                    <span class="seg-icon">▣</span> CPU
+                  </button>
+                </div>
+                <div class="field-hint" id="deviceHint">CUDA · RTX 3060 Laptop 6GB</div>
+              </div>
+              <div class="field">
+                <label class="field-label">音高提取 <span>F0</span></label>
+                <div class="segmented" id="f0Seg">
+                  <button class="seg is-active" data-f0="cpu">CPU <em>省显存</em></button>
+                  <button class="seg" data-f0="gpu">GPU <em>更快</em></button>
+                </div>
+                <div class="field-hint">6GB 显存建议 CPU；显存充足可选 GPU。</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel params-panel">
+            <div class="panel-head">
+              <div><span class="step-no">02</span> 转换参数</div>
+              <button class="text-btn" id="resetParams">恢复默认</button>
+            </div>
+
+            <div class="model-picker">
+              <div class="model-picker-icon">鱼</div>
+              <div class="model-picker-main">
+                <label for="modelSelect">音色模型</label>
+                <select id="modelSelect"></select>
+              </div>
+              <div class="model-picker-badge" id="modelBadge">v2</div>
+            </div>
+
+            <div class="slider-stack">
+              <div class="slider-row">
+                <div class="slider-label"><span>音高</span><small>PITCH</small></div>
+                <input type="range" id="pitch" min="-12" max="12" step="1" value="0" />
+                <output id="pitchValue">0</output>
+                <span class="unit">st</span>
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>索引率</span><small>INDEX RATE</small></div>
+                <input type="range" id="indexRate" min="0" max="1" step="0.05" value="0.3" />
+                <output id="indexRateValue">0.30</output>
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>保护</span><small>PROTECT</small></div>
+                <input type="range" id="protect" min="0" max="0.5" step="0.01" value="0.33" />
+                <output id="protectValue">0.33</output>
+              </div>
+              <div class="slider-row">
+                <div class="slider-label"><span>音量包络</span><small>RMS MIX</small></div>
+                <input type="range" id="rmsMix" min="0" max="1" step="0.05" value="1" />
+                <output id="rmsMixValue">1.00</output>
+              </div>
+            </div>
+
+            <div class="advanced-row">
+              <div class="mini-field">
+                <label for="f0Method">F0 算法</label>
+                <select id="f0Method">
+                  <option value="rmvpe">RMVPE · 推荐</option>
+                  <option value="yin">YIN · 轻量</option>
+                </select>
+              </div>
+              <div class="mini-field">
+                <label for="runs">重复运行</label>
+                <select id="runs">
+                  <option value="1">1 次</option>
+                  <option value="3">3 次 · 基准</option>
+                  <option value="5">5 次 · 基准</option>
+                </select>
+              </div>
+            </div>
+
+            <button class="convert-btn" id="convertBtn">
+              <span class="convert-btn-main">开始转换</span>
+              <span class="convert-btn-sub">本地 GPU / CPU 推理</span>
+              <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="privacy-note"><span class="lock"></span> 音频只在本机处理，转换结果保存在 <code>data/jobs/</code></div>
+          </section>
+        </div>
+
+        <section class="panel progress-panel" id="progressPanel" hidden>
+          <div class="progress-head">
+            <div>
+              <div class="progress-kicker">CONVERSION IN PROGRESS</div>
+              <h3 id="progressTitle">正在准备…</h3>
+            </div>
+            <div class="progress-right">
+              <span class="live-dot"></span>
+              <span id="elapsed">00:00</span>
+              <button class="ghost-btn danger" id="cancelBtn">取消</button>
+            </div>
+          </div>
+          <div class="stepper" id="stepper">
+            <div class="step is-active" data-stage="load"><span>1</span>加载模型</div>
+            <div class="step" data-stage="pre"><span>2</span>音频预处理</div>
+            <div class="step" data-stage="f0"><span>3</span>音高提取</div>
+            <div class="step" data-stage="infer"><span>4</span>声码器推理</div>
+            <div class="step" data-stage="post"><span>5</span>写入结果</div>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="progress-meta">
+            <span id="progressStage">排队中</span>
+            <span id="progressPercent">0%</span>
+          </div>
+          <div class="console" id="console">
+            <div class="console-title">ENGINE LOG</div>
+            <div class="console-lines" id="consoleLines"></div>
+          </div>
+        </section>
+
+        <section class="panel result-panel" id="resultPanel" hidden>
+          <div class="result-head">
+            <div>
+              <div class="progress-kicker success">CONVERSION COMPLETE</div>
+              <h3>大肥鱼，已上线。</h3>
+            </div>
+            <div class="result-actions">
+              <a class="download-btn primary-download" id="downloadWav" download>下载 WAV</a>
+              <a class="download-btn" id="downloadMp3" download>MP3</a>
+              <button class="ghost-btn" id="againBtn">再次转换</button>
+            </div>
+          </div>
+
+          <div class="ab-grid">
+            <div class="ab-card">
+              <div class="ab-head"><span>原声</span><span class="ab-tag">INPUT</span></div>
+              <canvas class="wave-canvas output-wave" id="originalWave" height="80"></canvas>
+              <audio id="originalPlayer" controls preload="metadata"></audio>
+            </div>
+            <div class="ab-card feiyu">
+              <div class="ab-head"><span>大肥鱼</span><span class="ab-tag accent">FEIYU</span></div>
+              <canvas class="wave-canvas output-wave" id="resultWave" height="80"></canvas>
+              <audio id="resultPlayer" controls preload="metadata"></audio>
+            </div>
+          </div>
+
+          <div class="metrics-grid" id="metricsGrid"></div>
+
+          <div class="benchmark-block" id="benchmarkBlock" hidden>
+            <div class="benchmark-head">
+              <h4>重复运行结果</h4>
+              <span>同一输入、同一模型；模型加载只计算一次。</span>
+            </div>
+            <div class="table-wrap compact">
+              <table class="data-table" id="benchmarkTable">
+                <thead><tr><th>Run</th><th>耗时</th><th>RTF</th><th>F0</th><th>推理</th><th>峰值显存</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="result-foot">
+            <span id="resultFootnote">—</span>
+            <span>记录已写入研究数据</span>
+          </div>
+        </section>
+      </section>
+
+      <!-- ============================ RESEARCH ============================ -->
+      <section class="tab-panel" id="tab-research">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow"><span class="pulse-dot"></span> PERFORMANCE RESEARCH</div>
+            <h2>每一次转换，<span class="gradient-text">都有据可查。</span></h2>
+            <p>对比 GPU/CPU、F0 设备与参数对 RTF、时延和显存的影响。所有记录持久化在本地 SQLite。</p>
+          </div>
+          <div class="section-actions">
+            <button class="ghost-btn" id="refreshHistory">刷新</button>
+            <a class="download-btn" href="/api/history.csv" download>导出 CSV</a>
+          </div>
+        </div>
+
+        <div class="stat-cards">
+          <div class="stat-card"><span class="stat-label">总转换数</span><strong id="statTotal">0</strong><small id="statDone">0 成功</small></div>
+          <div class="stat-card"><span class="stat-label">GPU 平均 RTF</span><strong id="statGpuRtf">—</strong><small id="statGpuCount">暂无记录</small></div>
+          <div class="stat-card"><span class="stat-label">CPU 平均 RTF</span><strong id="statCpuRtf">—</strong><small id="statCpuCount">暂无记录</small></div>
+          <div class="stat-card accent"><span class="stat-label">GPU 加速比</span><strong id="statSpeedup">—</strong><small>CPU RTF / GPU RTF</small></div>
+        </div>
+
+        <div class="research-grid">
+          <div class="panel chart-panel">
+            <div class="panel-head"><div>最近 20 次 · RTF</div><span class="panel-note">越低越快</span></div>
+            <canvas id="rtfChart" height="220"></canvas>
+            <div class="chart-legend"><span class="legend-gpu"></span> GPU <span class="legend-cpu"></span> CPU</div>
+          </div>
+          <div class="panel notes-panel">
+            <div class="panel-head"><div>指标说明</div><span class="panel-note">METHOD</span></div>
+            <dl>
+              <dt>RTF</dt><dd>实际耗时 ÷ 音频时长。0.5 表示 10 秒音频用 5 秒处理。</dd>
+              <dt>Speed ×</dt><dd>音频时长 ÷ 实际耗时，越大越快。</dd>
+              <dt>F0 / 推理</dt><dd>音高提取与声码器推理的独立耗时，用于定位瓶颈。</dd>
+              <dt>峰值显存</dt><dd>单次运行中 PyTorch 的峰值 allocated 显存，含已加载模型。</dd>
+            </dl>
+          </div>
+        </div>
+
+        <div class="panel history-panel">
+          <div class="panel-head">
+            <div>转换历史</div>
+            <div class="history-filters">
+              <select id="filterDevice"><option value="">全部设备</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select>
+              <select id="filterStatus"><option value="">全部状态</option><option value="done">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option></select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table history-table">
+              <thead>
+                <tr>
+                  <th>时间</th><th>设备</th><th>模型</th><th>音频</th><th>总耗时</th><th>RTF</th><th>F0</th><th>峰值显存</th><th>状态</th><th></th>
+                </tr>
+              </thead>
+              <tbody id="historyBody">
+                <tr><td colspan="10" class="empty-cell">还没有转换记录</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ ABOUT ============================ -->
+      <section class="tab-panel" id="tab-about">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow"><span class="pulse-dot"></span> ABOUT EASYRVC</div>
+            <h2>小工具，<span class="gradient-text">认真做。</span></h2>
+            <p>PyTorch + FastAPI 驱动的本地 RVC 转换台，为声音实验和性能研究而写。</p>
+          </div>
+        </div>
+
+        <div class="about-grid">
+          <div class="panel about-card">
+            <div class="about-icon">鱼</div>
+            <h3>大肥鱼音色</h3>
+            <p>使用公开的 <strong>FeiyuVoice-RVC v2（W61）</strong> 权重，40 kHz / RVC v2 / 单歌手。权重与索引来自 Esmerubphire 的公开模型仓库。</p>
+            <p class="fine">模型仅限个人、非商业用途；请遵守模型作者的 NOTICE 与 COPYRIGHT。EasyRVC 不修改、不转售模型权重。</p>
+            <div class="about-links">
+              <a href="https://huggingface.co/Esmerubphire/FeiyuVoice-RVC" target="_blank" rel="noreferrer">Hugging Face ↗</a>
+              <a href="https://modelscope.cn/models/Esmerubphire/FeiyuVoice-RVC" target="_blank" rel="noreferrer">ModelScope ↗</a>
+            </div>
+          </div>
+
+          <div class="panel about-card">
+            <div class="about-icon">◈</div>
+            <h3>技术栈</h3>
+            <p>RVC 推理核心来自 Applio（MIT）的精简 vendor 版本；ContentVec 提取内容特征，RMVPE 提取音高，FAISS 索引检索音色。</p>
+            <p class="fine">后端 FastAPI + SQLite；前端零框架、零 CDN。音频解码使用 miniaudio，WAV 写入使用 Python 标准库。</p>
+            <div class="about-links">
+              <a href="https://github.com/IAHispano/Applio" target="_blank" rel="noreferrer">Applio ↗</a>
+              <a href="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI" target="_blank" rel="noreferrer">RVC Project ↗</a>
+            </div>
+          </div>
+
+          <div class="panel about-card">
+            <div class="about-icon">⚡</div>
+            <h3>6GB 显存建议</h3>
+            <p>RTX 3060 Laptop 6GB 足够做非实时翻唱。把 <strong>F0 音高提取设为 CPU</strong>，可显著降低显存峰值，避免 OOM。</p>
+            <p class="fine">长音频会自动按静音切段；若仍显存不足，切换到 CPU 模式或缩短输入。GPU 模式首次加载约需数秒。</p>
+          </div>
+
+          <div class="panel about-card">
+            <div class="about-icon">⌁</div>
+            <h3>研究接口</h3>
+            <p>每次任务记录设备、F0 设备、模型加载、F0、推理、RTF、显存峰值和 CPU 占用；支持重复运行与 CSV 导出。</p>
+            <p class="fine">API 文档在 <a href="/docs" target="_blank" rel="noreferrer">/docs</a>；历史数据在 <code>data/easyrvc.db</code>。</p>
+          </div>
+        </div>
+
+        <div class="panel api-strip">
+          <div><span>GET</span><code>/api/system</code><small>硬件与模型状态</small></div>
+          <div><span>POST</span><code>/api/convert</code><small>提交转换任务</small></div>
+          <div><span>GET</span><code>/api/jobs/{id}</code><small>轮询进度</small></div>
+          <div><span>GET</span><code>/api/history.csv</code><small>导出研究数据</small></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>EasyRVC · local voice conversion lab</span>
+      <span>PyTorch {torch} · FastAPI · <span id="footerGpu">—</span></span>
+    </footer>
+  </div>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <dialog class="modal" id="jobDialog">
+    <div class="modal-head">
+      <div><span class="progress-kicker">JOB RECORD</span><h3 id="dialogTitle">任务详情</h3></div>
+      <button class="ghost-btn" id="closeDialog">关闭</button>
+    </div>
+    <div class="modal-body" id="dialogBody"></div>
+  </dialog>
+
+  <script src="/static/app.js?v=1"></script>
+</body>
+</html>

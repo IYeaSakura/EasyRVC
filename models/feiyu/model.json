@@ -1,0 +1,22 @@
+{
+  "id": "feiyu",
+  "name": "大肥鱼 · FeiyuVoice",
+  "short_name": "Feiyu v2",
+  "version": "W61 · RVC v2",
+  "description": "基于公开 FeiyuVoice-RVC v2 权重的肥鱼音色转换模型，40 kHz / RVC v2 / RMVPE。",
+  "language": "zh",
+  "sample_rate": 40000,
+  "rvc_version": "v2",
+  "pth": "FeiyuVoice-RVC-v2.pth",
+  "index": "FeiyuVoice-RVC-v1.index",
+  "sha256": {
+    "pth": "53a0b3aa0482a327e01281a91566a3ffc04ca8dd8c9b1d2d82b4927cfb981445",
+    "index": "3821de84cf7ad3e2be40475ee06c261da03be25b0583e571f568da2658a0732a"
+  },
+  "source": "https://huggingface.co/Esmerubphire/FeiyuVoice-RVC",
+  "mirror": "https://modelscope.cn/models/Esmerubphire/FeiyuVoice-RVC",
+  "author": "Esmerubphire / FeiyuVoice contributors",
+  "license": "模型仅限个人、非商业用途；详见模型仓库 NOTICE/COPYRIGHT。",
+  "license_url": "https://huggingface.co/Esmerubphire/FeiyuVoice-RVC",
+  "tags": ["40 kHz", "RVC v2", "Female", "Chinese", "非商业"]
+}
