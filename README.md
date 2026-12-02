@@ -2,6 +2,8 @@
 
 **大肥鱼声音实验室** · 一个带 WebUI 的本地 RVC 音频转换工具，PyTorch + FastAPI 驱动。
 
+> 仓库：<https://gitee.com/IYeaSakura/ez-rvc>
+
 上传一段干净人声，选择 **GPU** 或 **CPU**，把声音转换成 **大肥鱼（FeiyuVoice-RVC v2）**。所有推理在本机完成；每次转换都会记录耗时、RTF、F0/推理拆分、峰值显存等数据，适合做性能对比和实验记录。
 
 ![EasyRVC WebUI](docs/ui.png)
