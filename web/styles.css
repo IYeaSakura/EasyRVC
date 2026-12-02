@@ -157,6 +157,7 @@ input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border-radius: 
 .model-state.is-good .mini-dot { background: var(--green); }
 .model-state .mini-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
 .model-summary-body p { color: var(--muted); font-size: 10px; line-height: 1.6; margin-top: 8px; }
+.model-preset { margin-top: 9px; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: 5px; color: var(--muted); font-family: var(--mono); font-size: 9px; line-height: 1.6; }
 .model-summary-body a { display: inline-block; margin-top: 9px; font-size: 9px; }
 .recent-list { display: flex; flex-direction: column; padding: 5px 0; }
 .recent-item { display: grid; grid-template-columns: 1fr auto; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); cursor: pointer; }
@@ -377,6 +378,8 @@ body { font-size: 14px; line-height: 1.55; }
 .mini-field label { font-size: 9px; }
 .mini-field select { height: 32px; font-size: 11px; }
 .action-row { padding: 16px; gap: 14px; }
+.preset-hint { color: var(--faint); font-size: 10px; }
+.preset-hint.is-custom { color: var(--amber); }
 .text-btn { font-size: 12px; }
 .convert-btn { padding: 12px 16px; min-width: 220px; }
 .convert-btn-main { font-size: 14px; }

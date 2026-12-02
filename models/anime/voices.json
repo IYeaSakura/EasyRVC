@@ -23,7 +23,16 @@
       "pth_sha256": "d10565cf25e70d15531ff22bfc90b452ee53f6524476f2eeb329f8e16d0e37b1",
       "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
       "index_size": 31588619,
-      "index_sha256": "ce0ba9e9759a2c2611dd279c9af9c2e482870f0ca4648538f78c91082a5a86da"
+      "index_sha256": "ce0ba9e9759a2c2611dd279c9af9c2e482870f0ca4648538f78c91082a5a86da",
+      "recommended": {
+        "pitch": 0,
+        "index_rate": 0.45,
+        "protect": 0.45,
+        "rms_mix": 0.6,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu"
+      },
+      "preset_note": "合集 48kHz 起始预设；建议按素材微调"
     },
     {
       "id": "nahida",
@@ -37,7 +46,16 @@
       "pth_sha256": "94aafec63bd429de4765b5e1c8a34b6df6ac19e9f1f5179ffca791019be36ff7",
       "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
       "index_size": 31588619,
-      "index_sha256": "a524db5e55ac944de5c451e3f22e9a48720cc3557515fd662f461bd0de3a5327"
+      "index_sha256": "a524db5e55ac944de5c451e3f22e9a48720cc3557515fd662f461bd0de3a5327",
+      "recommended": {
+        "pitch": 0,
+        "index_rate": 0.45,
+        "protect": 0.45,
+        "rms_mix": 0.6,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu"
+      },
+      "preset_note": "合集 48kHz 起始预设；建议按素材微调"
     },
     {
       "id": "sparkle",
@@ -51,7 +69,16 @@
       "pth_sha256": "74323377c70601facd75b26fa008748b77c8d19399252638d89b5de619fd7b47",
       "index_name": "added_IVF851_Flat_nprobe_1_default_exp_name_v2.index",
       "index_size": 104954219,
-      "index_sha256": "a213228eb4275e17abaa200c59d8d741740120237993dba87381fdb2b28cce62"
+      "index_sha256": "a213228eb4275e17abaa200c59d8d741740120237993dba87381fdb2b28cce62",
+      "recommended": {
+        "pitch": 0,
+        "index_rate": 0.55,
+        "protect": 0.5,
+        "rms_mix": 0.5,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu"
+      },
+      "preset_note": "较大索引的 48kHz 起始预设；建议按素材微调"
     },
     {
       "id": "elysia",
@@ -65,7 +92,16 @@
       "pth_sha256": "f767cb396e6bddd122a9a212f1b6dda6649fb9d8567dbf8ca68e9ba4b2ee61bd",
       "index_name": "added_IVF1099_Flat_nprobe_1_default_exp_name_v2.index",
       "index_size": 135412339,
-      "index_sha256": "5023f24963ce3ea169d48bf36bd012c85ea2a71a8e5b59e0fee6b40e59944e70"
+      "index_sha256": "5023f24963ce3ea169d48bf36bd012c85ea2a71a8e5b59e0fee6b40e59944e70",
+      "recommended": {
+        "pitch": 0,
+        "index_rate": 0.6,
+        "protect": 0.5,
+        "rms_mix": 0.4,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu"
+      },
+      "preset_note": "较大索引的 48kHz 起始预设；建议按素材微调"
     },
     {
       "id": "march7",
@@ -79,7 +115,16 @@
       "pth_sha256": "2955c825b702c80c5dd4de5da4541465e6742f2e777a3332bf1da4d8318c6a79",
       "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
       "index_size": 31588619,
-      "index_sha256": "93c2a9829e983e0c62fbb2ec11b1db5d32a8b7a68bf0436a91220eb8c792285b"
+      "index_sha256": "93c2a9829e983e0c62fbb2ec11b1db5d32a8b7a68bf0436a91220eb8c792285b",
+      "recommended": {
+        "pitch": 0,
+        "index_rate": 0.45,
+        "protect": 0.45,
+        "rms_mix": 0.6,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu"
+      },
+      "preset_note": "合集 48kHz 起始预设；建议按素材微调"
     }
   ]
 }

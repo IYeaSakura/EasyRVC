@@ -131,6 +131,16 @@ def model_json(item: dict) -> dict:
         "license": "CC-BY-NC 4.0；角色/语音版权归原权利方，仅限非商业二次创作，不得二次配布。",
         "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans",
         "tags": ["48 kHz", "RVC v2", "Anime", "Female", item["language"], "CC-BY-NC"],
+        "recommended": item.get("recommended")
+        or {
+            "pitch": 0,
+            "index_rate": 0.45,
+            "protect": 0.45,
+            "rms_mix": 0.6,
+            "f0_method": "rmvpe",
+            "f0_device": "cpu",
+        },
+        "preset_note": item.get("preset_note", "合集起始预设；建议按素材微调"),
     }
 
 

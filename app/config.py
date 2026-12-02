@@ -53,6 +53,16 @@ FEIYU_MANIFEST: dict[str, Any] = {
     "license": "模型仅限个人、非商业用途；详见模型仓库 NOTICE/COPYRIGHT。",
     "license_url": "https://huggingface.co/Esmerubphire/FeiyuVoice-RVC",
     "tags": ["40 kHz", "RVC v2", "Female", "Chinese", "非商业"],
+    # Values published with the FeiyuVoice v2 inference manifest.
+    "recommended": {
+        "pitch": 0,
+        "index_rate": 0.3,
+        "protect": 0.33,
+        "rms_mix": 1.0,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu",
+    },
+    "preset_note": "FeiyuVoice 官方推理清单参数",
 }
 
 # Enriched with live file state by ``load_models``.

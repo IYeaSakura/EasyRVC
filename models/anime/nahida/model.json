@@ -32,5 +32,14 @@
     "Female",
     "zh",
     "CC-BY-NC"
-  ]
+  ],
+  "recommended": {
+    "pitch": 0,
+    "index_rate": 0.45,
+    "protect": 0.45,
+    "rms_mix": 0.6,
+    "f0_method": "rmvpe",
+    "f0_device": "cpu"
+  },
+  "preset_note": "合集 48kHz 起始预设；建议按素材微调"
 }

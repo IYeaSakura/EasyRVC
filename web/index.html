@@ -124,7 +124,8 @@
 
           <div class="action-row">
             <button class="text-btn" id="clarityPreset">清晰优先</button>
-            <button class="text-btn" id="resetParams">恢复默认</button>
+            <button class="text-btn" id="resetParams">模型推荐</button>
+            <span class="preset-hint" id="presetHint">模型推荐参数</span>
             <button class="convert-btn" id="convertBtn"><span class="convert-btn-main">开始转换</span><span class="convert-btn-sub">本地推理</span><svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
           </div>
         </section>
@@ -135,6 +136,7 @@
             <div class="model-summary-body">
               <div class="model-state" id="modelState"><span class="mini-dot"></span> 检查中</div>
               <p id="modelDescription">—</p>
+              <div class="model-preset" id="modelPreset">推荐参数 —</div>
               <a id="modelSource" href="https://huggingface.co/Esmerubphire/FeiyuVoice-RVC" target="_blank" rel="noreferrer">模型来源</a>
             </div>
           </section>

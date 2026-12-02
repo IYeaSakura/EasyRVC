@@ -22,12 +22,18 @@
     audioCtx: null,
     busy: false,
     keepAccompaniment: true,
+    modelPrefs: {},
     ttsJob: null,
     ttsBusy: false,
     ttsTimer: null,
     realtimeTimer: null,
     realtimeRunning: false,
   };
+  try {
+    state.modelPrefs = JSON.parse(localStorage.getItem("easyrvc.modelParams") || "{}") || {};
+  } catch {
+    state.modelPrefs = {};
+  }
 
   const DEFAULTS = { pitch: 0, indexRate: 0.3, protect: 0.33, rmsMix: 1.0, runs: "1", f0Method: "rmvpe" };
 
@@ -242,10 +248,6 @@
     const prefs = {
       device: currentDevice(),
       f0: currentF0(),
-      pitch: $("#pitch").value,
-      indexRate: $("#indexRate").value,
-      protect: $("#protect").value,
-      rmsMix: $("#rmsMix").value,
       runs: $("#runs").value,
       f0Method: $("#f0Method").value,
       model: $("#modelSelect").value,
@@ -256,6 +258,58 @@
     try { localStorage.setItem("easyrvc.prefs", JSON.stringify(prefs)); } catch { /* ignore */ }
   }
 
+  function currentModelId() {
+    return $("#modelSelect")?.value || "feiyu";
+  }
+
+  function modelRecommended(modelId = currentModelId()) {
+    const model = state.models.find((item) => item.id === modelId);
+    const rec = model?.recommended || {};
+    return {
+      pitch: Number(rec.pitch ?? 0),
+      indexRate: Number(rec.index_rate ?? 0.3),
+      protect: Number(rec.protect ?? 0.33),
+      rmsMix: Number(rec.rms_mix ?? 1.0),
+    };
+  }
+
+  function applyModelParams(modelId = currentModelId(), announce = false) {
+    const saved = state.modelPrefs[modelId];
+    const params = saved || modelRecommended(modelId);
+    $("#pitch").value = String(params.pitch);
+    $("#indexRate").value = String(params.indexRate);
+    $("#protect").value = String(params.protect);
+    $("#rmsMix").value = String(params.rmsMix);
+    updateSliderLabels();
+    const hint = $("#presetHint");
+    if (hint) {
+      hint.textContent = saved ? "自定义参数（按模型记忆）" : "模型推荐参数";
+      hint.classList.toggle("is-custom", Boolean(saved));
+    }
+    if (announce) {
+      const model = state.models.find((item) => item.id === modelId);
+      toast(`${model?.short_name || modelId}：${saved ? "已载入自定义参数" : "已应用模型推荐参数"}`);
+    }
+  }
+
+  function rememberModelParams() {
+    const modelId = currentModelId();
+    state.modelPrefs[modelId] = {
+      pitch: Number($("#pitch").value),
+      indexRate: Number($("#indexRate").value),
+      protect: Number($("#protect").value),
+      rmsMix: Number($("#rmsMix").value),
+    };
+    try {
+      localStorage.setItem("easyrvc.modelParams", JSON.stringify(state.modelPrefs));
+    } catch { /* ignore */ }
+    const hint = $("#presetHint");
+    if (hint) {
+      hint.textContent = "自定义参数（按模型记忆）";
+      hint.classList.add("is-custom");
+    }
+  }
+
   function restorePreferences() {
     let prefs = {};
     try { prefs = JSON.parse(localStorage.getItem("easyrvc.prefs") || "{}"); } catch { prefs = {}; }
@@ -263,10 +317,6 @@
     setDevice(prefs.device === "cpu" ? "cpu" : "gpu", false);
     if (prefs.f0 === "gpu" && currentDevice() === "gpu") setF0("gpu", false);
     else setF0("cpu", false);
-    if (prefs.pitch !== undefined) $("#pitch").value = prefs.pitch;
-    if (prefs.indexRate !== undefined) $("#indexRate").value = prefs.indexRate;
-    if (prefs.protect !== undefined) $("#protect").value = prefs.protect;
-    if (prefs.rmsMix !== undefined) $("#rmsMix").value = prefs.rmsMix;
     if (prefs.runs !== undefined) $("#runs").value = prefs.runs;
     if (prefs.f0Method && !$(`#f0Method option[value="${prefs.f0Method}"]`)?.disabled) $("#f0Method").value = prefs.f0Method;
     if (prefs.model && state.models.some((m) => m.id === prefs.model && m.ready)) $("#modelSelect").value = prefs.model;
@@ -274,7 +324,7 @@
     if (prefs.segmentAction !== undefined) $("#segmentAction").value = prefs.segmentAction;
     updateSegmentHint();
     setMode(prefs.mode === "vocal" ? "vocal" : "song", false);
-    updateSliderLabels();
+    applyModelParams(currentModelId());
     updateF0Buttons();
   }
 
@@ -295,6 +345,12 @@
     }
     if (active?.source && $("#modelSource")) $("#modelSource").href = active.source;
     if ($("#modelDescription")) $("#modelDescription").textContent = active?.description || "";
+    const rec = active?.recommended;
+    if ($("#modelPreset")) {
+      $("#modelPreset").textContent = rec
+        ? `推荐：索引 ${Number(rec.index_rate).toFixed(2)} · 保护 ${Number(rec.protect).toFixed(2)} · RMS ${Number(rec.rms_mix).toFixed(2)}`
+        : "推荐参数 —";
+    }
   }
 
   function setMode(mode, persist = true) {
@@ -388,7 +444,7 @@
     ["#pitch", "#indexRate", "#protect", "#rmsMix"].forEach((selector) => {
       $(selector).addEventListener("input", () => {
         updateSliderLabels();
-        savePreferences();
+        rememberModelParams();
       });
     });
     ["#runs", "#f0Method"].forEach((selector) => $(selector).addEventListener("change", savePreferences));
@@ -400,6 +456,7 @@
     });
     $("#modelSelect").addEventListener("change", () => {
       updateActiveModelInfo();
+      applyModelParams(currentModelId(), true);
       savePreferences();
     });
     $("#clarityPreset").addEventListener("click", () => {
@@ -407,20 +464,18 @@
       $("#protect").value = "0.5";
       $("#rmsMix").value = "0.5";
       updateSliderLabels();
-      savePreferences();
+      rememberModelParams();
       toast("已应用清晰优先参数：索引 0.50 / 保护 0.50 / RMS 0.50");
     });
     $("#resetParams").addEventListener("click", () => {
-      $("#pitch").value = DEFAULTS.pitch;
-      $("#indexRate").value = DEFAULTS.indexRate;
-      $("#protect").value = DEFAULTS.protect;
-      $("#rmsMix").value = DEFAULTS.rmsMix;
+      delete state.modelPrefs[currentModelId()];
+      try { localStorage.setItem("easyrvc.modelParams", JSON.stringify(state.modelPrefs)); } catch { /* ignore */ }
+      applyModelParams(currentModelId());
       $("#runs").value = DEFAULTS.runs;
       const rmvpeReady = state.system?.runtime?.assets?.rmvpe?.ready;
       $("#f0Method").value = rmvpeReady ? DEFAULTS.f0Method : "yin";
-      updateSliderLabels();
       savePreferences();
-      toast("参数已恢复默认");
+      toast("已恢复该模型的推荐参数");
     });
     $("#modelDetailsBtn").addEventListener("click", () => activateTab("about"));
     $("#setupRefresh").addEventListener("click", () => loadSystem(true));
@@ -874,6 +929,7 @@
       if (ready.some((model) => model.id === current)) select.value = current;
       else if (ready.some((model) => model.id === "feiyu")) select.value = "feiyu";
     }
+    if ($("#rtModel")) applyRealtimePreset();
   }
 
   function loadTtsVoices() {
@@ -927,14 +983,16 @@
     form.append("text", text);
     form.append("device", $('#ttsDeviceSeg .seg.is-active')?.dataset.device || "cpu");
     form.append("f0_device", $('#ttsF0Seg .seg.is-active')?.dataset.f0 || "cpu");
+    const ttsModelId = $("#ttsModel").value || "feiyu";
+    const preset = state.modelPrefs[ttsModelId] || modelRecommended(ttsModelId);
     form.append("pitch", $("#ttsPitch").value);
-    form.append("index_rate", "0.3");
-    form.append("protect", "0.33");
-    form.append("rms_mix", "1");
+    form.append("index_rate", preset.indexRate);
+    form.append("protect", preset.protect);
+    form.append("rms_mix", preset.rmsMix);
     form.append("f0_method", state.system?.runtime?.assets?.rmvpe?.ready ? "rmvpe" : "yin");
     form.append("tts_engine", $("#ttsEngine").value);
     form.append("voice", $("#ttsVoice").value);
-    form.append("model_id", $("#ttsModel").value || "feiyu");
+    form.append("model_id", ttsModelId);
     state.ttsBusy = true;
     $("#ttsBtn").disabled = true;
     $("#ttsEmpty").hidden = true;
@@ -1036,7 +1094,18 @@
     }
   }
 
+  function applyRealtimePreset() {
+    const preset = modelRecommended($("#rtModel").value || "feiyu");
+    $("#rtPitch").value = String(preset.pitch);
+    $("#rtIndex").value = String(preset.indexRate);
+    $("#rtProtect").value = String(preset.protect);
+    $("#rtPitchValue").textContent = $("#rtPitch").value;
+    $("#rtIndexValue").textContent = Number($("#rtIndex").value).toFixed(2);
+    $("#rtProtectValue").textContent = Number($("#rtProtect").value).toFixed(2);
+  }
+
   function bindRealtime() {
+    $("#rtModel").addEventListener("change", applyRealtimePreset);
     $("#rtPitch").addEventListener("input", () => { $("#rtPitchValue").textContent = $("#rtPitch").value; });
     $("#rtIndex").addEventListener("input", () => { $("#rtIndexValue").textContent = Number($("#rtIndex").value).toFixed(2); });
     $("#rtProtect").addEventListener("input", () => { $("#rtProtectValue").textContent = Number($("#rtProtect").value).toFixed(2); });
