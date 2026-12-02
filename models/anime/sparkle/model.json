@@ -1,0 +1,36 @@
+{
+  "id": "sparkle",
+  "name": "花火 · Sparkle",
+  "short_name": "花火",
+  "version": "RVC v2 · 48 kHz",
+  "description": "俏皮、疯感、戏剧化少女音",
+  "language": "zh",
+  "sample_rate": 48000,
+  "rvc_version": "v2",
+  "pth": "sparkle.pth",
+  "index": "sparkle.index",
+  "sha256": {
+    "pth": "74323377c70601facd75b26fa008748b77c8d19399252638d89b5de619fd7b47",
+    "index": "a213228eb4275e17abaa200c59d8d741740120237993dba87381fdb2b28cce62"
+  },
+  "source": "https://modelscope.cn/models/aihobbyist/RVC_Model_Collection",
+  "author": "红血球AE3803、白菜工厂1145号员工、YSJS有所建树、小虫哥_、prts.wiki",
+  "credit": [
+    "红血球AE3803",
+    "白菜工厂1145号员工",
+    "YSJS有所建树",
+    "小虫哥_",
+    "prts.wiki"
+  ],
+  "game": "崩坏：星穹铁道",
+  "license": "CC-BY-NC 4.0；角色/语音版权归原权利方，仅限非商业二次创作，不得二次配布。",
+  "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans",
+  "tags": [
+    "48 kHz",
+    "RVC v2",
+    "Anime",
+    "Female",
+    "zh",
+    "CC-BY-NC"
+  ]
+}

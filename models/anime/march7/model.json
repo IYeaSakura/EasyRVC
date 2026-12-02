@@ -1,0 +1,36 @@
+{
+  "id": "march7",
+  "name": "三月七 · March 7th",
+  "short_name": "三月七",
+  "version": "RVC v2 · 48 kHz",
+  "description": "元气、清亮、邻家少女音",
+  "language": "zh",
+  "sample_rate": 48000,
+  "rvc_version": "v2",
+  "pth": "march7.pth",
+  "index": "march7.index",
+  "sha256": {
+    "pth": "2955c825b702c80c5dd4de5da4541465e6742f2e777a3332bf1da4d8318c6a79",
+    "index": "93c2a9829e983e0c62fbb2ec11b1db5d32a8b7a68bf0436a91220eb8c792285b"
+  },
+  "source": "https://modelscope.cn/models/aihobbyist/RVC_Model_Collection",
+  "author": "红血球AE3803、白菜工厂1145号员工、YSJS有所建树、小虫哥_、prts.wiki",
+  "credit": [
+    "红血球AE3803",
+    "白菜工厂1145号员工",
+    "YSJS有所建树",
+    "小虫哥_",
+    "prts.wiki"
+  ],
+  "game": "崩坏：星穹铁道",
+  "license": "CC-BY-NC 4.0；角色/语音版权归原权利方，仅限非商业二次创作，不得二次配布。",
+  "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans",
+  "tags": [
+    "48 kHz",
+    "RVC v2",
+    "Anime",
+    "Female",
+    "zh",
+    "CC-BY-NC"
+  ]
+}

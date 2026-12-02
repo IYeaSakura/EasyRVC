@@ -1,0 +1,36 @@
+{
+  "id": "elysia",
+  "name": "爱莉希雅 · Elysia",
+  "short_name": "爱莉希雅",
+  "version": "RVC v2 · 48 kHz",
+  "description": "甜美、温柔、粉色系姐姐音",
+  "language": "zh",
+  "sample_rate": 48000,
+  "rvc_version": "v2",
+  "pth": "elysia.pth",
+  "index": "elysia.index",
+  "sha256": {
+    "pth": "f767cb396e6bddd122a9a212f1b6dda6649fb9d8567dbf8ca68e9ba4b2ee61bd",
+    "index": "5023f24963ce3ea169d48bf36bd012c85ea2a71a8e5b59e0fee6b40e59944e70"
+  },
+  "source": "https://modelscope.cn/models/aihobbyist/RVC_Model_Collection",
+  "author": "红血球AE3803、白菜工厂1145号员工、YSJS有所建树、小虫哥_、prts.wiki",
+  "credit": [
+    "红血球AE3803",
+    "白菜工厂1145号员工",
+    "YSJS有所建树",
+    "小虫哥_",
+    "prts.wiki"
+  ],
+  "game": "崩坏3",
+  "license": "CC-BY-NC 4.0；角色/语音版权归原权利方，仅限非商业二次创作，不得二次配布。",
+  "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans",
+  "tags": [
+    "48 kHz",
+    "RVC v2",
+    "Anime",
+    "Female",
+    "zh",
+    "CC-BY-NC"
+  ]
+}

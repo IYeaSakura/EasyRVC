@@ -78,6 +78,27 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 
 `--model` / `--base` / `--separator` 可以只下载其中一部分。ContentVec 默认从 ModelScope 拉取，比 HuggingFace 378 MB 原版更小、更稳定；如果仍失败，可用 `scripts/convert_contentvec.py` 转换 190 MB 的 fairseq `hubert_base.pt`。
 
+### 额外二次元女声模型（可选）
+
+```powershell
+.\.venv\Scripts\python.exe scripts\download_anime_models.py --list
+.\.venv\Scripts\python.exe scripts\download_anime_models.py --all
+```
+
+从 ModelScope 的 `aihobbyist/RVC_Model_Collection` 精选 5 个 **48 kHz RVC v2** 中文女声：
+
+| ID | 角色 | 来源作品 | 索引 |
+|---|---|---|---|
+| `furina` | 芙宁娜 · Furina | 原神 | 30 MB |
+| `nahida` | 纳西妲 · Nahida | 原神 | 30 MB |
+| `sparkle` | 花火 · Sparkle | 崩坏：星穹铁道 | 100 MB |
+| `elysia` | 爱莉希雅 · Elysia | 崩坏3 | 129 MB |
+| `march7` | 三月七 · March 7th | 崩坏：星穹铁道 | 30 MB |
+
+这些模型使用 **CC-BY-NC 4.0**，角色/语音版权归米哈游等原权利方，仅限个人非商业二次创作，禁止二次配布。下载后会自动写入 `models/anime/<id>/model.json`，刷新页面即可在转换台、TTS、变声器的模型下拉框中选择。
+
+![EasyRVC model library](docs/models.png)
+
 ### 3. 启动
 
 ```powershell
@@ -242,7 +263,7 @@ vendor/rvc/  Applio RVC 精简推理核心（MIT）
 app/                 FastAPI 后端
 web/                 WebUI
 vendor/rvc/          RVC 推理核心 + Applio LICENSE
-scripts/             下载、ContentVec 转换、启动脚本
+scripts/             下载、二次元模型、ContentVec 转换、启动脚本
 models/feiyu/        大肥鱼权重、索引、模型 NOTICE
 assets/base/         ContentVec、RMVPE
 docs/                截图

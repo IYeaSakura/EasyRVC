@@ -8,8 +8,8 @@ __pycache__/
 data/
 outputs/
 .cache/
-models/*/*.pth
-models/*/*.index
+models/**/*.pth
+models/**/*.index
 assets/base/contentvec/*.bin
 assets/base/contentvec/*.pt
 assets/base/contentvec/*.segmented*

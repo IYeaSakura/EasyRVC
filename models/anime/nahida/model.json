@@ -1,0 +1,36 @@
+{
+  "id": "nahida",
+  "name": "纳西妲 · Nahida",
+  "short_name": "纳西妲",
+  "version": "RVC v2 · 48 kHz",
+  "description": "轻柔、治愈、幼态少女音",
+  "language": "zh",
+  "sample_rate": 48000,
+  "rvc_version": "v2",
+  "pth": "nahida.pth",
+  "index": "nahida.index",
+  "sha256": {
+    "pth": "94aafec63bd429de4765b5e1c8a34b6df6ac19e9f1f5179ffca791019be36ff7",
+    "index": "a524db5e55ac944de5c451e3f22e9a48720cc3557515fd662f461bd0de3a5327"
+  },
+  "source": "https://modelscope.cn/models/aihobbyist/RVC_Model_Collection",
+  "author": "红血球AE3803、白菜工厂1145号员工、YSJS有所建树、小虫哥_、prts.wiki",
+  "credit": [
+    "红血球AE3803",
+    "白菜工厂1145号员工",
+    "YSJS有所建树",
+    "小虫哥_",
+    "prts.wiki"
+  ],
+  "game": "原神",
+  "license": "CC-BY-NC 4.0；角色/语音版权归原权利方，仅限非商业二次创作，不得二次配布。",
+  "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans",
+  "tags": [
+    "48 kHz",
+    "RVC v2",
+    "Anime",
+    "Female",
+    "zh",
+    "CC-BY-NC"
+  ]
+}

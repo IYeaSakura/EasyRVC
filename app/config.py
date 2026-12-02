@@ -130,10 +130,19 @@ def discover_models() -> dict[str, ModelState]:
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
 
     # Always expose the curated Feiyu entry, even before it is downloaded.
-    directories = [MODELS_DIR / DEFAULT_MODEL_ID]
-    directories.extend(
-        p for p in sorted(MODELS_DIR.iterdir()) if p.is_dir() and p != directories[0]
-    )
+    # Additional voices may live directly under models/ or in a collection
+    # folder such as models/anime/<character>/.
+    directories: list[Path] = [MODELS_DIR / DEFAULT_MODEL_ID]
+    for manifest_path in sorted(MODELS_DIR.rglob("model.json")):
+        if manifest_path.parent not in directories:
+            directories.append(manifest_path.parent)
+    for candidate in sorted(MODELS_DIR.iterdir()):
+        if (
+            candidate.is_dir()
+            and candidate not in directories
+            and any(candidate.glob("*.pth"))
+        ):
+            directories.append(candidate)
 
     for directory in directories:
         manifest = _load_manifest_file(directory)

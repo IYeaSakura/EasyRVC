@@ -107,7 +107,7 @@ def health():
 
 @app.get("/api/system")
 def system():
-    models = {key: state.public() for key, state in get_models(refresh=False).items()}
+    models = {key: state.public() for key, state in get_models(refresh=True).items()}
     default = models.get(DEFAULT_MODEL_ID)
     return {
         "version": APP_VERSION,

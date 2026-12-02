@@ -1,0 +1,85 @@
+{
+  "schema": "easyrvc-anime-voices-v1",
+  "collection": "aihobbyist/RVC_Model_Collection",
+  "source": "https://modelscope.cn/models/aihobbyist/RVC_Model_Collection",
+  "license": "CC-BY-NC 4.0 (models); character voices/images belong to their rights holders",
+  "credit": [
+    "红血球AE3803",
+    "白菜工厂1145号员工",
+    "YSJS有所建树",
+    "小虫哥_",
+    "prts.wiki"
+  ],
+  "models": [
+    {
+      "id": "furina",
+      "display_name": "芙宁娜 · Furina",
+      "game": "原神",
+      "language": "zh",
+      "description": "戏剧性、明亮、略带傲娇的少女音",
+      "root": "48k（新版）/原神/中文/芙宁娜",
+      "pth_name": "芙宁娜.pth",
+      "pth_size": 57630112,
+      "pth_sha256": "d10565cf25e70d15531ff22bfc90b452ee53f6524476f2eeb329f8e16d0e37b1",
+      "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
+      "index_size": 31588619,
+      "index_sha256": "ce0ba9e9759a2c2611dd279c9af9c2e482870f0ca4648538f78c91082a5a86da"
+    },
+    {
+      "id": "nahida",
+      "display_name": "纳西妲 · Nahida",
+      "game": "原神",
+      "language": "zh",
+      "description": "轻柔、治愈、幼态少女音",
+      "root": "48k（新版）/原神/中文/纳西妲",
+      "pth_name": "纳西妲.pth",
+      "pth_size": 57630112,
+      "pth_sha256": "94aafec63bd429de4765b5e1c8a34b6df6ac19e9f1f5179ffca791019be36ff7",
+      "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
+      "index_size": 31588619,
+      "index_sha256": "a524db5e55ac944de5c451e3f22e9a48720cc3557515fd662f461bd0de3a5327"
+    },
+    {
+      "id": "sparkle",
+      "display_name": "花火 · Sparkle",
+      "game": "崩坏：星穹铁道",
+      "language": "zh",
+      "description": "俏皮、疯感、戏剧化少女音",
+      "root": "48k（新版）/星铁/中文/花火",
+      "pth_name": "花火.pth",
+      "pth_size": 57630112,
+      "pth_sha256": "74323377c70601facd75b26fa008748b77c8d19399252638d89b5de619fd7b47",
+      "index_name": "added_IVF851_Flat_nprobe_1_default_exp_name_v2.index",
+      "index_size": 104954219,
+      "index_sha256": "a213228eb4275e17abaa200c59d8d741740120237993dba87381fdb2b28cce62"
+    },
+    {
+      "id": "elysia",
+      "display_name": "爱莉希雅 · Elysia",
+      "game": "崩坏3",
+      "language": "zh",
+      "description": "甜美、温柔、粉色系姐姐音",
+      "root": "48k（新版）/崩三/中文/爱莉希雅",
+      "pth_name": "爱莉希雅.pth",
+      "pth_size": 57630112,
+      "pth_sha256": "f767cb396e6bddd122a9a212f1b6dda6649fb9d8567dbf8ca68e9ba4b2ee61bd",
+      "index_name": "added_IVF1099_Flat_nprobe_1_default_exp_name_v2.index",
+      "index_size": 135412339,
+      "index_sha256": "5023f24963ce3ea169d48bf36bd012c85ea2a71a8e5b59e0fee6b40e59944e70"
+    },
+    {
+      "id": "march7",
+      "display_name": "三月七 · March 7th",
+      "game": "崩坏：星穹铁道",
+      "language": "zh",
+      "description": "元气、清亮、邻家少女音",
+      "root": "48k（新版）/星铁/中文/三月七",
+      "pth_name": "三月七.pth",
+      "pth_size": 57630112,
+      "pth_sha256": "2955c825b702c80c5dd4de5da4541465e6742f2e777a3332bf1da4d8318c6a79",
+      "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
+      "index_size": 31588619,
+      "index_sha256": "93c2a9829e983e0c62fbb2ec11b1db5d32a8b7a68bf0436a91220eb8c792285b"
+    }
+  ]
+}

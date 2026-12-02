@@ -234,6 +234,8 @@
     $("#tabCount").textContent = String(system.engine?.load_count || 0);
     restorePreferences();
     updateF0Buttons();
+    populateModelSelects();
+    renderModelLibrary();
     loadTtsVoices();
     if (!cuda) {
       setTtsDevice("cpu");
@@ -840,6 +842,32 @@
   }
 
   /* ------------------------------------------------------------- TTS */
+  function renderModelLibrary() {
+    const box = $("#modelLibrary");
+    if (!box) return;
+    box.innerHTML = state.models.map((model) => {
+      const tags = (model.tags || []).slice(0, 4).map((tag) => `<span>${escapeHtml(tag)}</span>`).join("");
+      return `<div class="model-tile">
+        <div class="model-tile-top"><strong>${escapeHtml(model.name)}</strong><span class="${model.ready ? "model-tile-ready" : "model-tile-miss"}">${model.ready ? "READY" : "MISSING"}</span></div>
+        <small>${escapeHtml(model.version || "")} · ${escapeHtml(model.game || model.language || "")}</small>
+        <p>${escapeHtml(model.description || "")}</p>
+        <div class="model-tile-tags">${tags}</div>
+      </div>`;
+    }).join("");
+  }
+
+  function populateModelSelects() {
+    const ready = state.models.filter((model) => model.ready);
+    for (const selector of ["#ttsModel", "#rtModel"]) {
+      const select = $(selector);
+      if (!select) continue;
+      const current = select.value;
+      select.innerHTML = ready.map((model) => `<option value="${model.id}">${escapeHtml(model.name)} · ${escapeHtml(model.version)}</option>`).join("");
+      if (ready.some((model) => model.id === current)) select.value = current;
+      else if (ready.some((model) => model.id === "feiyu")) select.value = "feiyu";
+    }
+  }
+
   function loadTtsVoices() {
     const select = $("#ttsVoice");
     if (!select) return;
@@ -898,6 +926,7 @@
     form.append("f0_method", state.system?.runtime?.assets?.rmvpe?.ready ? "rmvpe" : "yin");
     form.append("tts_engine", $("#ttsEngine").value);
     form.append("voice", $("#ttsVoice").value);
+    form.append("model_id", $("#ttsModel").value || "feiyu");
     state.ttsBusy = true;
     $("#ttsBtn").disabled = true;
     $("#ttsEmpty").hidden = true;
@@ -971,7 +1000,7 @@
     ];
     $("#ttsMetrics").innerHTML = metrics.map(([k, v]) => `<div class="metric"><span>${k}</span><strong>${v}</strong></div>`).join("");
     const params = job.params || {};
-    $("#ttsEcho").textContent = `${params.tts_engine || "TTS"} · ${params.tts_voice || ""} · ${deviceLabel(m.device || job.device)} · ${params.tts_text || ""}`;
+    $("#ttsEcho").textContent = `${m.model_label || job.model_label || "Feiyu"} · ${params.tts_engine || "TTS"} · ${params.tts_voice || ""} · ${deviceLabel(m.device || job.device)} · ${params.tts_text || ""}`;
     $("#ttsResult").hidden = false;
     $("#ttsStatusLabel").textContent = "COMPLETE";
   }
@@ -1042,6 +1071,7 @@
         index_rate: Number($("#rtIndex").value),
         protect: Number($("#rtProtect").value),
         rms_mix: 1.0,
+        model_id: $("#rtModel").value || "feiyu",
       };
       const status = await api("/api/realtime/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       state.realtimeRunning = true;

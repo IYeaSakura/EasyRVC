@@ -84,6 +84,7 @@ class _Session:
         self.engine = engine
         self.loaded = loaded
         self.config = config
+        self.model_id = loaded.model.id
         self.sd = _sd()
         self.sample_rate = 48000
         self.block = int(self.sample_rate * 0.02)
@@ -264,6 +265,7 @@ class _Session:
         return {
             "running": not self.stop_event.is_set() and not self.error,
             "device": self.loaded.device,
+            "model_id": getattr(self, "model_id", self.loaded.model.id),
             "f0_device": self.loaded.f0_device,
             "input_device": self.config.input_device,
             "output_device": self.config.output_device,
@@ -321,7 +323,8 @@ class RealtimeManager:
                 raise RealtimeError("分段延迟必须是 120/200/300/400 ms")
             if input_device < 0 or output_device < 0:
                 raise RealtimeError("请选择麦克风输入和耳返输出设备")
-            loaded, _ = self.engine.ensure_loaded("feiyu", device, f0_device)
+            model_id = str(payload.get("model_id", "feiyu"))
+            loaded, _ = self.engine.ensure_loaded(model_id, device, f0_device)
             config = _Config(
                 device=device,
                 f0_device=f0_device,

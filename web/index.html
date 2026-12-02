@@ -375,6 +375,12 @@
                 <select id="ttsVoice"></select>
               </div>
             </div>
+            <div class="tts-model-row">
+              <div class="mini-field">
+                <label for="ttsModel">音色模型</label>
+                <select id="ttsModel"></select>
+              </div>
+            </div>
             <div class="device-grid tts-device-grid">
               <div class="field">
                 <label class="field-label">音色转换设备 <span>DEVICE</span></label>
@@ -440,6 +446,12 @@
               <div class="mini-field"><label for="rtOutput">耳返输出</label><select id="rtOutput"></select></div>
               <div class="mini-field"><label for="rtChunk">分段延迟</label><select id="rtChunk"><option value="120">120 ms · 最低延迟</option><option value="200">200 ms · 平衡</option><option value="300">300 ms · 稳定</option><option value="400" selected>400 ms · 最稳</option></select></div>
               <div class="mini-field"><label for="rtMonitor">耳返音量</label><select id="rtMonitor"><option value="1">100%</option><option value="0.7">70%</option><option value="0.4">40%</option><option value="0">静音</option></select></div>
+            </div>
+            <div class="rt-model-row">
+              <div class="mini-field">
+                <label for="rtModel">音色模型</label>
+                <select id="rtModel"></select>
+              </div>
             </div>
             <div class="device-grid rt-device-grid">
               <div class="field"><label class="field-label">推理设备 <span>DEVICE</span></label><div class="segmented" id="rtDeviceSeg"><button class="seg is-active" data-device="gpu">◈ GPU</button><button class="seg" data-device="cpu">▣ CPU</button></div></div>
@@ -574,6 +586,11 @@
             <p>每次任务记录设备、F0 设备、模型加载、F0、推理、RTF、显存峰值和 CPU 占用；支持重复运行与 CSV 导出。</p>
             <p class="fine">API 文档在 <a href="/docs" target="_blank" rel="noreferrer">/docs</a>；历史数据在 <code>data/easyrvc.db</code>。</p>
           </div>
+        </div>
+
+        <div class="panel model-library-panel">
+          <div class="panel-head"><div>模型库</div><span class="panel-note">LOCAL VOICES</span></div>
+          <div class="model-library" id="modelLibrary"></div>
         </div>
 
         <div class="panel api-strip">

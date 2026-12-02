@@ -1,0 +1,36 @@
+{
+  "id": "furina",
+  "name": "芙宁娜 · Furina",
+  "short_name": "芙宁娜",
+  "version": "RVC v2 · 48 kHz",
+  "description": "戏剧性、明亮、略带傲娇的少女音",
+  "language": "zh",
+  "sample_rate": 48000,
+  "rvc_version": "v2",
+  "pth": "furina.pth",
+  "index": "furina.index",
+  "sha256": {
+    "pth": "d10565cf25e70d15531ff22bfc90b452ee53f6524476f2eeb329f8e16d0e37b1",
+    "index": "ce0ba9e9759a2c2611dd279c9af9c2e482870f0ca4648538f78c91082a5a86da"
+  },
+  "source": "https://modelscope.cn/models/aihobbyist/RVC_Model_Collection",
+  "author": "红血球AE3803、白菜工厂1145号员工、YSJS有所建树、小虫哥_、prts.wiki",
+  "credit": [
+    "红血球AE3803",
+    "白菜工厂1145号员工",
+    "YSJS有所建树",
+    "小虫哥_",
+    "prts.wiki"
+  ],
+  "game": "原神",
+  "license": "CC-BY-NC 4.0；角色/语音版权归原权利方，仅限非商业二次创作，不得二次配布。",
+  "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans",
+  "tags": [
+    "48 kHz",
+    "RVC v2",
+    "Anime",
+    "Female",
+    "zh",
+    "CC-BY-NC"
+  ]
+}
