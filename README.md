@@ -10,12 +10,13 @@
 
 ![EasyRVC WebUI](docs/ui.png)
 
-## 四种模式
+## 五种模式
 
 | 模式 | 输入 | 处理链路 |
 |---|---|---|
 | **转换台 · 纯人声** | 干声 WAV/MP3/FLAC/OGG | RVC → WAV |
 | **转换台 · 歌曲** | 带 BGM 的整首歌 | Demucs 分离人声/伴奏 → 逐段 RVC → 混回伴奏 → 立体声 WAV |
+| **人声分离** | 歌曲 | Demucs → 人声 WAV + 伴奏 WAV（不做 RVC） |
 | **TTS 文转声** | 文本 | Edge TTS / Windows SAPI 生成基础人声 → RVC → 大肥鱼语音 |
 | **变声器** | 麦克风 | 实时分块 RVC → 耳机耳返（PortAudio） |
 
@@ -25,6 +26,7 @@ GPU / CPU 在转换台、TTS 和变声器里都可以切换；6GB 显存建议�
 
 - **歌曲保留 BGM**：Demucs `htdemucs` 分离 vocals / no_vocals，只转换人声，再按原时间轴混回伴奏，输出 44.1 kHz 立体声。
 - **长音频分段**：30 / 60 / 90 / 120 秒一段，优先在低能量处切开；可合并成一首，也可以同时输出每段结果。
+- **人声分离**：只提取人声和伴奏，适合先拿干声或伴奏。
 - **TTS 文转声**：优先 Edge TTS（自然停顿），失败自动回退 Windows SAPI（完全离线）；随后用 RVC 转成肥鱼音色。
 - **实时变声器**：麦克风输入 + 耳机耳返，可选 120/200/300/400 ms 分段；实时电平、延迟、欠载统计。
 - **GPU / CPU 切换**：任务级选择设备；模型加载耗时单独记录。
@@ -156,7 +158,16 @@ Richopera 模型发布作品时需按模型卡署名：诗萌 `角色cv：可可
 
 EasyRVC 把推荐值和用户覆盖值都放在 `model.json` / 浏览器本地：切换模型自动带出，修改后按模型记忆。TTS 和实时变声也会读取同一套推荐值。
 
+### 人声分离
+
+![EasyRVC separation](docs/separation.png)
+
+1. 打开 **人声分离** 标签，拖入歌曲；
+2. 选 GPU / CPU，点击“开始分离”；
+3. 完成后分别试听/下载 **人声 WAV** 和 **伴奏 WAV**，不会加载 RVC 模型。
+
 ### TTS 文转声
+
 
 ![EasyRVC TTS](docs/tts.png)
 
@@ -234,6 +245,18 @@ segment_action=merge|separate
 vocal_gain_db=0
 accompaniment_gain_db=0
 ```
+
+### 人声分离（仅提取音轨）
+
+```http
+POST /api/separate
+Content-Type: multipart/form-data
+
+file=@song.mp3
+device=gpu|cpu
+```
+
+返回普通 job；完成后 `job.stems` 提供 `vocals` / `accompaniment` 下载地址。
 
 ### TTS
 
@@ -318,3 +341,22 @@ data/                SQLite、上传与输出（运行时生成）
 EasyRVC 应用代码：MIT（见 `LICENSE`）。
 RVC 推理核心：Applio MIT（见 `vendor/LICENSE-Applio.txt`）。
 大肥鱼模型、索引、角色身份与原始录音：按模型仓库 NOTICE/COPYRIGHT，**不随 MIT 代码授权**。
+
+## 远程调用
+
+EasyRVC 提供两种远程方式，详见 [docs/REMOTE.md](docs/REMOTE.md)：
+
+1. **公网 EasyRVC**：设置 `EASYRVC_PUBLIC=1` 和 `EASYRVC_ADMIN_PASSWORD`，WebUI 登录后可在「设置 → API 密钥」生成 `ezrvc_...` 密钥；整个 `/api` 都支持用 `Authorization: Bearer` 调用。
+2. **本地 + 公网 Relay**：公网运行 `relay.server`，本地运行 `relay.agent` 主动轮询。Relay 对外提供 `/api/convert`、`/api/tts`、`/api/jobs/...`，本地不需要开放入站端口。
+
+```powershell
+# 生成 Relay 密钥
+.\.venv\Scripts\python.exe scripts\relay_keys.py
+# 公网 Relay
+.\.venv\Scripts\python.exe -m uvicorn relay.server:app --host 0.0.0.0 --port 8080
+# 本地 Agent（另开一个终端）
+.\.venv\Scripts\python.exe -m relay.agent --relay https://relay.example.com --token agent_xxx
+```
+
+实时变声器现在使用单一的 duplex 音频流，按模型实际目标采样率重采样（48 kHz 模型不再被错误地按 40 kHz 处理），并加入 120 ms 上下文和 30 ms 边界交叉淡化。默认 400 ms 分段；降低到 200/300 ms 会减少延迟但增加欠载风险。
+

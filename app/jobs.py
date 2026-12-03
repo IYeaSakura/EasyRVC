@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import audio as audio_io
 from .audio import AudioError, encode_mp3, probe_audio
 from .config import JOB_DIR, ModelState
 from .db import Database
@@ -166,6 +167,10 @@ class JobManager:
         output_path = directory / "output.wav"
         params = job.get("params") or {}
 
+        if params.get("task") == "separate":
+            self._process_separation(job, started, directory)
+            return
+
         try:
             self.db.update(
                 job_id,
@@ -247,6 +252,68 @@ class JobManager:
                 self._cancelled.discard(job_id)
                 self._last_progress.pop(job_id, None)
 
+    def _process_separation(self, job: dict[str, Any], started: float, directory: Path) -> None:
+        """Demucs-only job: write vocals and accompaniment, no RVC inference."""
+        job_id = job["id"]
+        try:
+            self.db.update(job_id, status="running", stage="正在分离人声与伴奏…", progress=0.02)
+            from . import separator
+
+            if not separator.status()["ready"]:
+                raise EngineError(
+                    "人声分离未就绪：请运行 scripts/download_models.py --separator"
+                )
+            result = separator.separate(
+                Path(job["input_path"]),
+                directory / "separation",
+                device="cuda" if job["device"] == "gpu" else "cpu",
+                progress=lambda fraction, detail: self._progress(job_id, "separate", fraction, detail),
+                cancel=lambda: self.is_cancelled(job_id),
+            )
+            vocals_path = directory / "vocals.wav"
+            accompaniment_path = directory / "accompaniment.wav"
+            audio_io.write_wav_stereo(vocals_path, result.vocals, result.sample_rate)
+            audio_io.write_wav_stereo(accompaniment_path, result.instrumental, result.sample_rate)
+            elapsed = time.perf_counter() - started
+            metrics = {
+                "mode": "separate",
+                "separation_s": round(result.elapsed, 3),
+                "output_sr": result.sample_rate,
+                "audio_duration_s": round(result.seconds, 3),
+                "rtf": round(elapsed / max(result.seconds, 0.01), 4),
+                "output_channels": 2,
+                "stem_files": [
+                    {"name": "vocals", "path": str(vocals_path)},
+                    {"name": "accompaniment", "path": str(accompaniment_path)},
+                ],
+            }
+            self.db.update(
+                job_id,
+                status="done",
+                stage="分离完成",
+                progress=1.0,
+                output_path=str(vocals_path),
+                metrics=metrics,
+                elapsed=elapsed,
+                input_duration=round(result.seconds, 3),
+            )
+        except ConversionCancelled:
+            self.db.update(job_id, status="cancelled", stage="已取消", error="用户取消", elapsed=time.perf_counter() - started)
+        except (EngineError, AudioError) as exc:
+            self.db.update(job_id, status="failed", stage="分离失败", error=str(exc), elapsed=time.perf_counter() - started)
+        except Exception as exc:
+            self.db.update(
+                job_id,
+                status="failed",
+                stage="分离失败",
+                error=f"{type(exc).__name__}: {exc}",
+                elapsed=time.perf_counter() - started,
+            )
+        finally:
+            with self._lock:
+                self._cancelled.discard(job_id)
+                self._last_progress.pop(job_id, None)
+
     # --------------------------------------------------------------- read API
     @staticmethod
     def public(job: dict[str, Any]) -> dict[str, Any]:
@@ -260,6 +327,15 @@ class JobManager:
         metrics = job.get("metrics")
         if isinstance(metrics, dict):
             metrics = dict(metrics)
+            raw_stems = metrics.pop("stem_files", [])
+            if raw_stems:
+                job["stems"] = [
+                    {
+                        "name": item.get("name"),
+                        "url": f"/api/jobs/{job['id']}/stems/{item.get('name')}",
+                    }
+                    for item in raw_stems
+                ]
             raw_segments = metrics.pop("segment_files", [])
             segments = []
             for segment in raw_segments:

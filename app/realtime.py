@@ -1,24 +1,24 @@
 """Low-latency microphone voice changer with headphone monitoring.
 
-The RVC pipeline runs on fixed chunks from a worker thread. A PortAudio duplex
-pair feeds the worker and plays the converted chunks back, so the browser is
-only a control surface. This is deliberately separate from the offline job
-queue: only one real-time session and one model can be active at a time.
+A single duplex PortAudio stream is used so input and output share one clock.
+The RVC worker keeps a short raw-audio history as left context, converts a
+window, trims the context, then crossfades into the output queue. Resampling is
+derived from the loaded model's target sample rate instead of assuming 40 kHz,
+which is important for the 48 kHz anime voices.
 """
 
 from __future__ import annotations
 
-import math
 import queue
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from math import gcd
 from typing import Any
 
 import numpy as np
 
-from . import audio as audio_io
-from .engine import EngineError, RVCEngine
+from .engine import RVCEngine
 
 
 class RealtimeError(RuntimeError):
@@ -77,6 +77,20 @@ class _Config:
     index_rate: float = 0.3
     protect: float = 0.33
     volume_envelope: float = 1.0
+    highpass_hz: float = 70.0
+
+
+def _resample(samples: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
+    if src_sr == dst_sr or len(samples) == 0:
+        return np.asarray(samples, dtype=np.float32)
+    from scipy.signal import resample_poly
+
+    factor = gcd(int(src_sr), int(dst_sr))
+    return resample_poly(
+        np.asarray(samples, dtype=np.float32),
+        int(dst_sr) // factor,
+        int(src_sr) // factor,
+    ).astype(np.float32)
 
 
 class _Session:
@@ -85,16 +99,17 @@ class _Session:
         self.loaded = loaded
         self.config = config
         self.model_id = loaded.model.id
+        self.target_sr = int(getattr(loaded.converter, "tgt_sr", 40000))
         self.sd = _sd()
         self.sample_rate = 48000
-        self.block = int(self.sample_rate * 0.02)
-        self.chunk_samples = int(self.sample_rate * config.chunk_ms / 1000)
+        self.block = 0
+        self.chunk_samples = 0
+        self.context_samples = 0
         self.input_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=40)
         self.output_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=8)
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
-        self.input_stream = None
-        self.output_stream = None
+        self.stream = None
         self.error = ""
         self.chunks = 0
         self.underruns = 0
@@ -103,54 +118,70 @@ class _Session:
         self.last_process_ms = 0.0
         self.tail: np.ndarray | None = None
         self.started_at = time.time()
+        self._history = np.zeros(0, dtype=np.float32)
+        self._hp_sos = None
+        self._hp_zi = None
+
+    def _choose_rate(self) -> int:
+        candidates = [48000, 44100, 32000]
+        for rate in candidates:
+            try:
+                self.sd.check_input_settings(
+                    device=self.config.input_device,
+                    channels=1,
+                    samplerate=rate,
+                    dtype="float32",
+                )
+                self.sd.check_output_settings(
+                    device=self.config.output_device,
+                    channels=1,
+                    samplerate=rate,
+                    dtype="float32",
+                )
+                return rate
+            except Exception:
+                continue
+        raise RealtimeError("麦克风/耳返设备没有共同支持的采样率（48000/44100/32000）")
 
     def start(self) -> None:
-        try:
-            self.sd.check_input_settings(
-                device=self.config.input_device,
-                channels=1,
-                samplerate=self.sample_rate,
-                dtype="float32",
+        self.sample_rate = self._choose_rate()
+        self.block = int(self.sample_rate * 0.02)
+        self.chunk_samples = int(self.sample_rate * self.config.chunk_ms / 1000)
+        self.context_samples = int(self.sample_rate * 0.12)
+        if self.config.highpass_hz > 0:
+            from scipy.signal import butter
+
+            self._hp_sos = butter(
+                2, self.config.highpass_hz, btype="highpass", fs=self.sample_rate, output="sos"
             )
-            self.sd.check_output_settings(
-                device=self.config.output_device,
-                channels=1,
-                samplerate=self.sample_rate,
-                dtype="float32",
-            )
-        except Exception as exc:
-            raise RealtimeError(f"音频设备不支持 48 kHz 单声道: {exc}") from exc
+            self._hp_zi = np.zeros((self._hp_sos.shape[0], 2), dtype=np.float64)
         self.loaded.converter.vc.realtime = True
         self.worker = threading.Thread(target=self._run, name="easyrvc-realtime", daemon=True)
         self.worker.start()
         try:
-            self.output_stream = self.sd.OutputStream(
-                device=self.config.output_device,
-                channels=1,
+            self.stream = self.sd.Stream(
+                device=(self.config.input_device, self.config.output_device),
+                channels=(1, 1),
                 samplerate=self.sample_rate,
                 blocksize=self.block,
                 dtype="float32",
-                callback=self._output_cb,
+                callback=self._duplex_cb,
             )
-            self.input_stream = self.sd.InputStream(
-                device=self.config.input_device,
-                channels=1,
-                samplerate=self.sample_rate,
-                blocksize=self.block,
-                dtype="float32",
-                callback=self._input_cb,
-            )
-            self.output_stream.start()
-            self.input_stream.start()
+            self.stream.start()
         except Exception as exc:
             self.stop()
-            raise RealtimeError(f"打开音频设备失败: {exc}") from exc
+            raise RealtimeError(f"打开音频设备失败：{exc}") from exc
 
-    def _input_cb(self, indata, frames, time_info, status) -> None:
-        del frames, time_info
+    def _duplex_cb(self, indata, outdata, frames, time_info, status) -> None:
+        del time_info
         if status:
             self.error = str(status)
         mono = np.asarray(indata[:, 0], dtype=np.float32).copy()
+        if self._hp_sos is not None and self._hp_zi is not None:
+            from scipy.signal import sosfilt
+
+            mono, self._hp_zi = sosfilt(self._hp_sos, mono, zi=self._hp_zi)
+            mono = mono.astype(np.float32)
         self.in_level = float(np.sqrt(np.mean(mono * mono) + 1e-12))
         try:
             self.input_queue.put_nowait(mono)
@@ -161,10 +192,6 @@ class _Session:
             except Exception:
                 pass
 
-    def _output_cb(self, outdata, frames, time_info, status) -> None:
-        del time_info
-        if status:
-            self.error = str(status)
         block = np.zeros(frames, dtype=np.float32)
         filled = 0
         while filled < frames:
@@ -190,12 +217,11 @@ class _Session:
         vc.metrics = {}
         vc.progress_callback = None
         vc.f0_device = "cpu" if self.loaded.f0_device == "cpu" else "cuda:0"
-        with_np = np.asarray(chunk_16k, dtype=np.float32)
         converted = vc.pipeline(
             model=self.loaded.converter.hubert_model,
             net_g=self.loaded.converter.net_g,
             sid=0,
-            audio=with_np,
+            audio=np.asarray(chunk_16k, dtype=np.float32),
             pitch=int(self.config.pitch),
             f0_method="rmvpe" if self.loaded.extra.get("rmvpe", True) else "yin",
             file_index=self.loaded.index_path,
@@ -214,10 +240,8 @@ class _Session:
         return np.asarray(converted, dtype=np.float32).reshape(-1)
 
     def _run(self) -> None:
-        from scipy.signal import resample_poly
-
         buffer = np.zeros(0, dtype=np.float32)
-        fade = int(0.010 * self.sample_rate)
+        fade = int(0.030 * self.sample_rate)
         while not self.stop_event.is_set():
             try:
                 block = self.input_queue.get(timeout=0.12)
@@ -225,23 +249,36 @@ class _Session:
                 continue
             buffer = np.concatenate([buffer, block])
             while len(buffer) >= self.chunk_samples:
-                chunk = buffer[: self.chunk_samples]
+                chunk = buffer[: self.chunk_samples].copy()
                 buffer = buffer[self.chunk_samples :]
                 started = time.perf_counter()
                 try:
-                    chunk_16k = resample_poly(chunk, 1, 3).astype(np.float32)
+                    # Keep 120 ms of past audio as model context. It costs a
+                    # little GPU time but removes most chunk-onset artefacts.
+                    context = self._history[-self.context_samples :]
+                    if len(context) < self.context_samples:
+                        context = np.pad(context, (self.context_samples - len(context), 0))
+                    model_input = np.concatenate([context, chunk])
+                    chunk_16k = _resample(model_input, self.sample_rate, 16000)
                     converted = self._convert(chunk_16k)
-                    out = resample_poly(converted, 6, 5).astype(np.float32)
+                    skip = int(round(len(context) * self.target_sr / self.sample_rate))
+                    converted = converted[skip:]
+                    out = _resample(converted, self.target_sr, self.sample_rate)
                     if len(out) >= self.chunk_samples:
                         out = out[: self.chunk_samples]
                     else:
                         out = np.pad(out, (0, self.chunk_samples - len(out)))
+                    out = np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
+                    peak = float(np.max(np.abs(out))) if len(out) else 0.0
+                    if peak > 0.95:
+                        out *= 0.95 / peak
                     if self.tail is not None:
                         n = min(fade, len(out), len(self.tail))
                         if n > 1:
                             ramp = np.linspace(0.0, 1.0, n, dtype=np.float32)
                             out[:n] = self.tail[-n:] * (1 - ramp) + out[:n] * ramp
                     self.tail = out[-fade:].copy()
+                    self._history = np.concatenate([self._history, chunk])[-self.context_samples :]
                     self.last_process_ms = (time.perf_counter() - started) * 1000
                     try:
                         self.output_queue.put_nowait(out)
@@ -271,6 +308,8 @@ class _Session:
             "output_device": self.config.output_device,
             "chunk_ms": self.config.chunk_ms,
             "latency_ms": round(latency, 1),
+            "sample_rate": self.sample_rate,
+            "target_sample_rate": self.target_sr,
             "chunks": self.chunks,
             "underruns": self.underruns,
             "in_level": round(self.in_level, 5),
@@ -282,15 +321,13 @@ class _Session:
 
     def stop(self) -> None:
         self.stop_event.set()
-        for stream in (self.input_stream, self.output_stream):
-            if stream is not None:
-                try:
-                    stream.stop()
-                    stream.close()
-                except Exception:
-                    pass
-        self.input_stream = None
-        self.output_stream = None
+        if self.stream is not None:
+            try:
+                self.stream.stop()
+                self.stream.close()
+            except Exception:
+                pass
+        self.stream = None
         if self.worker is not None:
             self.worker.join(timeout=3)
             self.worker = None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,6 +17,12 @@ from fastapi.staticfiles import StaticFiles
 
 from . import realtime, separator, tts
 from .audio import AudioError, probe_audio
+from .auth import (
+    ADMIN_PASSWORD,
+    COOKIE_SECURE,
+    SESSION_COOKIE,
+    AuthStore,
+)
 from .config import (
     DEFAULT_MODEL_ID,
     JOB_DIR,
@@ -35,6 +42,8 @@ _db: Database | None = None
 _engine: RVCEngine | None = None
 _jobs: JobManager | None = None
 _realtime: realtime.RealtimeManager | None = None
+_auth: AuthStore | None = None
+_login_attempts: dict[str, list[float]] = {}
 
 
 def db() -> Database:
@@ -61,10 +70,21 @@ def realtime_manager() -> realtime.RealtimeManager:
     return _realtime
 
 
+def auth_store() -> AuthStore:
+    if _auth is None:
+        raise RuntimeError("auth store is not initialized")
+    return _auth
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _db, _engine, _jobs, _realtime
+    global _db, _engine, _jobs, _realtime, _auth
     ensure_directories()
+    _auth = AuthStore()
+    if _auth.enabled and not ADMIN_PASSWORD:
+        raise RuntimeError(
+            "EASYRVC_PUBLIC=1 requires EASYRVC_ADMIN_PASSWORD to be set"
+        )
     _db = Database()
     interrupted = _db.mark_unfinished()
     _engine = RVCEngine()
@@ -82,6 +102,8 @@ async def lifespan(app: FastAPI):
             _engine.unload()
         if _db is not None:
             _db.close()
+        if _auth is not None:
+            _auth.close()
 
 
 app = FastAPI(
@@ -95,6 +117,57 @@ WEB_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
+def _request_token(request: Request) -> str:
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return header[7:].strip()
+    return request.headers.get("x-api-key", "").strip() or request.cookies.get(
+        SESSION_COOKIE, ""
+    )
+
+
+def _required_scope(request: Request) -> str:
+    path = request.url.path
+    if path.startswith("/api/auth/keys"):
+        return "admin"
+    if path == "/api/history" and request.method == "DELETE":
+        return "admin"
+    if path.startswith("/api/auth"):
+        return "read"
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return "read"
+    return "convert"
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    if _auth is None or not _auth.enabled:
+        return await call_next(request)
+    path = request.url.path
+    if not path.startswith("/api/") or path in (
+        "/api/health",
+        "/api/auth/status",
+        "/api/auth/me",
+        "/api/auth/login",
+    ):
+        return await call_next(request)
+    principal = _auth.authenticate(_request_token(request))
+    if principal is None:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "需要登录或 API 密钥"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    required = _required_scope(request)
+    if not principal.allows(required):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": f"密钥缺少 {required} 权限"},
+        )
+    request.state.auth = principal
+    return await call_next(request)
+
+
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(WEB_DIR / "index.html")
@@ -102,7 +175,96 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": APP_VERSION}
+    return {"status": "ok", "version": APP_VERSION, "auth": bool(_auth and _auth.enabled)}
+
+
+@app.get("/api/auth/status")
+def auth_status(request: Request):
+    store = auth_store()
+    return store.status(_request_token(request))
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    return auth_store().status(_request_token(request))
+
+
+@app.post("/api/auth/login")
+def auth_login(request: Request, payload: dict[str, Any]):
+    store = auth_store()
+    if not store.enabled:
+        raise HTTPException(status_code=400, detail="当前是本地模式，未启用登录")
+    host = request.client.host if request.client else "unknown"
+    now = time.time()
+    recent = [stamp for stamp in _login_attempts.get(host, []) if now - stamp < 60]
+    _login_attempts[host] = recent
+    if len(recent) >= 8:
+        raise HTTPException(status_code=429, detail="登录尝试过多，请稍后再试")
+    password = str(payload.get("password", ""))
+    if not store.check_password(password):
+        recent.append(now)
+        _login_attempts[host] = recent
+        raise HTTPException(status_code=401, detail="密码错误")
+    _login_attempts.pop(host, None)
+    token, expires = store.create_session()
+    response = JSONResponse(
+        {
+            "ok": True,
+            "expires_at": expires,
+            "auth": store.status(token),
+        }
+    )
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip()
+    secure_cookie = COOKIE_SECURE == "1" or (
+        COOKIE_SECURE == "auto" and (request.url.scheme == "https" or forwarded == "https")
+    )
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(expires - now),
+        httponly=True,
+        samesite="lax",
+        secure=secure_cookie,
+        path="/",
+    )
+    return response
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request):
+    token = request.cookies.get(SESSION_COOKIE, "")
+    if token:
+        auth_store().delete_session(token)
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+@app.get("/api/auth/keys")
+def list_api_keys():
+    if not auth_store().enabled:
+        raise HTTPException(status_code=400, detail="当前是本地模式，未启用密钥")
+    return {"keys": auth_store().list_keys()}
+
+
+@app.post("/api/auth/keys")
+def create_api_key(payload: dict[str, Any]):
+    store = auth_store()
+    if not store.enabled:
+        raise HTTPException(status_code=400, detail="当前是本地模式，未启用密钥")
+    name = str(payload.get("name") or "api").strip()
+    scopes = payload.get("scopes")
+    if scopes is not None and not isinstance(scopes, list):
+        raise HTTPException(status_code=422, detail="scopes 必须是数组")
+    created = store.create_key(name, [str(s) for s in (scopes or ["read", "convert"])])
+    return {"ok": True, "key": created}
+
+
+@app.delete("/api/auth/keys/{key_id}")
+def revoke_api_key(key_id: str):
+    if not auth_store().revoke_key(key_id):
+        raise HTTPException(status_code=404, detail="密钥不存在或已吊销")
+    return {"ok": True}
 
 
 @app.get("/api/system")
@@ -272,6 +434,76 @@ def realtime_stop():
     return {"ok": True, "status": realtime_manager().status()}
 
 
+@app.post("/api/separate")
+async def separate_only(
+    request: Request,
+    file: UploadFile = File(...),
+    device: str = Form("gpu"),
+):
+    """Demucs-only task: return vocals and accompaniment, no RVC conversion."""
+    if realtime_manager().active:
+        raise HTTPException(status_code=409, detail="请先停止实时变声器")
+    device = device.lower().strip()
+    if device not in ("gpu", "cpu"):
+        raise HTTPException(status_code=422, detail="device 必须是 gpu 或 cpu")
+    if not separator.status()["ready"]:
+        raise HTTPException(status_code=409, detail="Demucs 人声分离未就绪")
+    filename = Path(file.filename or "audio.wav").name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="不支持的音频格式")
+    upload_dir = JOB_DIR / "_uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    temporary = upload_dir / f"{uuid.uuid4().hex}{suffix}"
+    total = 0
+    try:
+        with temporary.open("wb") as handle:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="文件超过上传上限")
+                handle.write(chunk)
+        if total < 1024:
+            raise HTTPException(status_code=422, detail="上传文件为空或过小")
+        info = probe_audio(temporary)
+        if info.duration < 0.6:
+            raise HTTPException(status_code=422, detail="音频至少需要 0.6 秒")
+        if info.duration > 600:
+            raise HTTPException(status_code=422, detail="音频超过 10 分钟上限")
+    except HTTPException:
+        temporary.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        temporary.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=f"无法识别音频：{exc}") from exc
+    try:
+        model = get_model(DEFAULT_MODEL_ID)
+    except KeyError:
+        model = next(iter(get_models(refresh=True).values()))
+    job = jobs().create(
+        input_path=temporary,
+        input_name=filename,
+        model=model,
+        device=device,
+        f0_device="cpu",
+        pitch=0,
+        index_rate=0,
+        protect=0.33,
+        rms_mix=1.0,
+        f0_method="rmvpe",
+        runs=1,
+        keep_accompaniment=True,
+        segment_seconds=0,
+        segment_action="merge",
+        extra_params={"task": "separate"},
+    )
+    jobs().db.update(job["id"], input_duration=round(info.duration, 3))
+    return {"ok": True, "job": jobs().public(jobs().db.get(job["id"]) or job)}
+
+
 @app.post("/api/convert")
 async def convert(
     request: Request,
@@ -288,7 +520,7 @@ async def convert(
     keep_accompaniment: bool = Form(True),
     vocal_gain_db: float = Form(0.0),
     accompaniment_gain_db: float = Form(0.0),
-    segment_seconds: int = Form(0),
+    segment_seconds: int = Form(60),
     segment_action: str = Form("merge"),
 ):
     if realtime_manager().active:
@@ -443,6 +675,23 @@ def job_segment_audio(job_id: str, index: int):
                     filename=f"easyrvc-{job_id}-segment-{index:03d}.wav",
                 )
     raise HTTPException(status_code=404, detail="分段文件不存在")
+
+
+@app.get("/api/jobs/{job_id}/stems/{name}")
+def job_stem(job_id: str, name: str):
+    if name not in ("vocals", "accompaniment"):
+        raise HTTPException(status_code=404, detail="未知音轨")
+    job = db().get(job_id)
+    if not job or job.get("status") != "done":
+        raise HTTPException(status_code=404, detail="分离结果尚未完成")
+    for item in (job.get("metrics") or {}).get("stem_files") or []:
+        if item.get("name") == name:
+            path = Path(item.get("path", ""))
+            if path.is_file():
+                return FileResponse(
+                    path, media_type="audio/wav", filename=f"easyrvc-{job_id}-{name}.wav"
+                )
+    raise HTTPException(status_code=404, detail="音轨文件不存在")
 
 
 @app.get("/api/jobs/{job_id}/audio")

@@ -28,6 +28,10 @@
     ttsTimer: null,
     realtimeTimer: null,
     realtimeRunning: false,
+    auth: { enabled: false, authenticated: true, kind: "local" },
+    sepFile: null,
+    sepBusy: false,
+    sepJob: null,
   };
   try {
     state.modelPrefs = JSON.parse(localStorage.getItem("easyrvc.modelParams") || "{}") || {};
@@ -83,6 +87,7 @@
       payload = await response.json().catch(() => null);
     }
     if (!response.ok) {
+      if (response.status === 401 && !url.includes("/api/auth/login")) showLogin();
       const detail = payload && (payload.detail || payload.error);
       throw new Error(typeof detail === "string" ? detail : `请求失败 (${response.status})`);
     }
@@ -241,6 +246,146 @@
         if (seg.dataset.f0 === "gpu") seg.disabled = true;
       });
     }
+  }
+
+  /* ------------------------------------------------------------- auth */
+  async function loadAuth() {
+    try {
+      const response = await fetch("/api/auth/status", { cache: "no-store" });
+      state.auth = await response.json();
+    } catch {
+      state.auth = { enabled: false, authenticated: true, kind: "local" };
+    }
+    renderAuth();
+    return state.auth;
+  }
+
+  function renderAuth() {
+    const auth = state.auth || {};
+    const button = $("#authButton");
+    if (button) {
+      button.hidden = !auth.enabled;
+      button.textContent = auth.authenticated ? "退出" : "登录";
+    }
+    const panel = $("#authKeysPanel");
+    if (panel) panel.hidden = !(auth.enabled && auth.authenticated);
+    if (auth.enabled && auth.authenticated) loadKeys();
+  }
+
+  function showLogin() {
+    const screen = $("#loginScreen");
+    if (!screen) return;
+    screen.hidden = false;
+    setTimeout(() => $("#loginPassword")?.focus(), 50);
+  }
+
+  function hideLogin() {
+    const screen = $("#loginScreen");
+    if (screen) screen.hidden = true;
+    const error = $("#loginError");
+    if (error) error.textContent = "";
+  }
+
+  async function submitLogin(event) {
+    event.preventDefault();
+    const error = $("#loginError");
+    error.textContent = "";
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("#loginPassword").value }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      error.textContent = payload.detail || "登录失败";
+      return;
+    }
+    $("#loginPassword").value = "";
+    await loadAuth();
+    hideLogin();
+    await reloadAfterLogin();
+  }
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    await loadAuth();
+    showLogin();
+    toast("已退出登录");
+  }
+
+  async function reloadAfterLogin() {
+    await loadSystem();
+    try {
+      const stats = await api("/api/stats");
+      $("#tabCount").textContent = String(stats.total || 0);
+    } catch { /* ignore */ }
+    loadRecentSidebar();
+  }
+
+  async function loadKeys() {
+    const box = $("#keyList");
+    if (!box || !state.auth.enabled) return;
+    try {
+      const payload = await api("/api/auth/keys");
+      const keys = payload.keys || [];
+      box.innerHTML = keys.length
+        ? keys.map((key) => `<div class="key-item"><div><strong>${escapeHtml(key.name)}</strong><br><small>${escapeHtml(key.prefix)}… · ${escapeHtml((key.scopes || []).join(", "))}${key.revoked_at ? " · 已吊销" : ""}</small></div>${key.revoked_at ? "" : `<button class="row-action" data-revoke="${key.id}">吊销</button>`}</div>`).join("")
+        : `<div class="empty-note">还没有密钥</div>`;
+      box.querySelectorAll("[data-revoke]").forEach((button) => {
+        button.addEventListener("click", () => revokeKey(button.dataset.revoke));
+      });
+    } catch (error) {
+      box.innerHTML = `<div class="empty-note">${escapeHtml(error.message)}</div>`;
+    }
+  }
+
+  async function createKey(name) {
+    try {
+      const payload = await api("/api/auth/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name || "我的脚本", scopes: ["read", "convert"] }),
+      });
+      $("#newKeyValue").textContent = payload.key.key;
+      $("#newKeyBox").hidden = false;
+      toast("密钥已生成，只显示这一次", "success");
+      loadKeys();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+
+  async function revokeKey(keyId) {
+    if (!confirm("确定吊销这个密钥？")) return;
+    try {
+      await api(`/api/auth/keys/${keyId}`, { method: "DELETE" });
+      toast("密钥已吊销");
+      loadKeys();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+
+  function bindAuth() {
+    $("#authButton")?.addEventListener("click", () => {
+      if (state.auth.authenticated) logout();
+      else showLogin();
+    });
+    $("#loginForm")?.addEventListener("submit", submitLogin);
+    $("#logoutButton")?.addEventListener("click", logout);
+    $("#createKey")?.addEventListener("click", () => {
+      const name = prompt("密钥名称", "我的脚本");
+      if (name !== null) createKey(name);
+    });
+    $("#createKeyInline")?.addEventListener("click", () => createKey($("#keyName")?.value));
+    $("#copyKey")?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("#newKeyValue").textContent || "");
+        toast("已复制密钥", "success");
+      } catch {
+        toast("复制失败，请手动选择", "error");
+      }
+    });
   }
 
   /* ------------------------------------------------------------- preferences */
@@ -485,6 +630,137 @@
         startConversion();
       }
     });
+  }
+
+  /* ------------------------------------------------------------- separation */
+  function bindSeparation() {
+    const drop = $("#sepDropzone");
+    const input = $("#sepFileInput");
+    if (!drop || !input) return;
+    drop.addEventListener("click", () => input.click());
+    drop.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); input.click(); }
+    });
+    ["dragenter", "dragover"].forEach((name) => drop.addEventListener(name, (event) => {
+      event.preventDefault();
+      drop.classList.add("is-drag");
+    }));
+    ["dragleave", "drop"].forEach((name) => drop.addEventListener(name, (event) => {
+      event.preventDefault();
+      drop.classList.remove("is-drag");
+    }));
+    drop.addEventListener("drop", (event) => {
+      const file = event.dataTransfer?.files?.[0];
+      if (file) handleSepFile(file);
+    });
+    input.addEventListener("change", () => {
+      if (input.files?.[0]) handleSepFile(input.files[0]);
+      input.value = "";
+    });
+    $("#sepRemove")?.addEventListener("click", clearSepFile);
+    $$("#sepDeviceSeg .seg").forEach((seg) => seg.addEventListener("click", () => {
+      if (seg.disabled) return;
+      $$("#sepDeviceSeg .seg").forEach((item) => item.classList.toggle("is-active", item === seg));
+    }));
+    $("#sepBtn")?.addEventListener("click", startSeparation);
+  }
+
+  async function handleSepFile(file) {
+    const problem = validateFile(file);
+    if (problem) { toast(problem, "error"); return; }
+    clearSepFile(false);
+    state.sepFile = file;
+    state.sepUrl = URL.createObjectURL(file);
+    $("#sepDropzone").hidden = true;
+    $("#sepFileCard").hidden = false;
+    $("#sepFileName").textContent = file.name;
+    $("#sepFileSub").textContent = `${fmt.bytes(file.size)} · 读取中…`;
+    const audio = $("#sepInputAudio");
+    audio.src = state.sepUrl;
+    audio.load();
+    const decoded = await drawFromArrayBuffer(await file.arrayBuffer(), $("#sepInputWave"), "#38bdf8");
+    $("#sepFileSub").textContent = decoded
+      ? `${fmt.sec(decoded.duration, 1)} · ${fmt.bytes(file.size)} · ${file.type || "audio"}`
+      : `${fmt.bytes(file.size)} · 浏览器无法预览`;
+  }
+
+  function clearSepFile(showDrop = true) {
+    if (state.sepUrl) URL.revokeObjectURL(state.sepUrl);
+    state.sepFile = null;
+    state.sepUrl = null;
+    if (showDrop) {
+      $("#sepDropzone").hidden = false;
+      $("#sepFileCard").hidden = true;
+      clearCanvas($("#sepInputWave"));
+    }
+  }
+
+  function sepDevice() {
+    return $('#sepDeviceSeg .seg.is-active')?.dataset.device || currentDevice();
+  }
+
+  async function startSeparation() {
+    if (state.sepBusy) return;
+    if (!state.sepFile) { toast("请先选择歌曲", "error"); return; }
+    state.sepBusy = true;
+    $("#sepBtn").disabled = true;
+    $("#sepEmpty").hidden = true;
+    $("#sepResult").hidden = true;
+    $("#sepProgress").hidden = false;
+    $("#sepStatusLabel").textContent = "RUNNING";
+    $("#sepStage").textContent = "正在分离…";
+    $("#sepFill").style.width = "2%";
+    try {
+      const form = new FormData();
+      form.append("file", state.sepFile);
+      form.append("device", sepDevice());
+      const payload = await api("/api/separate", { method: "POST", body: form });
+      state.sepJob = payload.job;
+      while (state.sepJob && !["done", "failed", "cancelled"].includes(state.sepJob.status)) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        state.sepJob = await api(`/api/jobs/${state.sepJob.id}`);
+        const progress = Number(state.sepJob.progress || 0);
+        $("#sepFill").style.width = `${Math.max(2, progress * 100)}%`;
+        $("#sepPercent").textContent = `${Math.round(progress * 100)}%`;
+        $("#sepStage").textContent = state.sepJob.stage || "分离中…";
+      }
+      if (state.sepJob.status === "done") {
+        renderSeparation(state.sepJob);
+        toast("人声与伴奏已分离", "success");
+      } else {
+        throw new Error(state.sepJob.error || "分离失败");
+      }
+    } catch (error) {
+      $("#sepEmpty").hidden = false;
+      $("#sepProgress").hidden = true;
+      $("#sepStatusLabel").textContent = "ERROR";
+      toast(error.message, "error");
+    } finally {
+      state.sepBusy = false;
+      $("#sepBtn").disabled = false;
+    }
+  }
+
+  function renderSeparation(job) {
+    $("#sepProgress").hidden = true;
+    $("#sepResult").hidden = false;
+    $("#sepStatusLabel").textContent = "DONE";
+    const stems = job.stems || [];
+    const vocals = stems.find((stem) => stem.name === "vocals");
+    const accompaniment = stems.find((stem) => stem.name === "accompaniment");
+    const vocalUrl = vocals?.url || `/api/jobs/${job.id}/stems/vocals`;
+    const accompanimentUrl = accompaniment?.url || `/api/jobs/${job.id}/stems/accompaniment`;
+    $("#sepVocalsAudio").src = vocalUrl;
+    $("#sepAccompanimentAudio").src = accompanimentUrl;
+    $("#sepDownloadVocals").href = vocalUrl;
+    $("#sepDownloadAccompaniment").href = accompanimentUrl;
+    const metrics = job.metrics || {};
+    $("#sepMetrics").innerHTML = [
+      ["分离耗时", fmt.sec(metrics.separation_s, 1)],
+      ["音频时长", fmt.sec(metrics.audio_duration_s, 1)],
+      ["RTF", fmt.rtf(metrics.rtf)],
+      ["采样率", `${metrics.output_sr || 44100} Hz`],
+    ].map(([label, value]) => `<div class="metric"><span>${label}</span><strong>${value}</strong></div>`).join("");
   }
 
   /* ------------------------------------------------------------- file input */
@@ -1406,13 +1682,20 @@
   /* ------------------------------------------------------------- boot */
   async function init() {
     bindTabs();
+    bindAuth();
     bindControls();
+    bindSeparation();
     bindFileInput();
     bindResearch();
     bindTts();
     bindRealtime();
     updateSliderLabels();
     drawPlaceholder($("#inputWave"), "#38bdf8");
+    await loadAuth();
+    if (state.auth.enabled && !state.auth.authenticated) {
+      showLogin();
+      return;
+    }
     await loadSystem();
     try {
       const stats = await api("/api/stats");

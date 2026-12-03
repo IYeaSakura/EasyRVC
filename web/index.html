@@ -23,6 +23,7 @@
 
     <nav class="tabs" aria-label="主导航">
       <button class="tab is-active" data-tab="convert">声音转换</button>
+      <button class="tab" data-tab="separate">人声分离</button>
       <button class="tab" data-tab="tts">TTS</button>
       <button class="tab" data-tab="realtime">实时变声</button>
       <button class="tab" data-tab="research">记录 <span class="tab-count" id="tabCount">0</span></button>
@@ -33,6 +34,7 @@
       <div class="status-pill" id="gpuStatus" title="CUDA 状态">
         <span class="status-dot"></span><span id="gpuStatusText">检测中</span>
       </div>
+      <button class="icon-link" id="authButton" hidden>登录</button>
       <a class="icon-link" href="/docs" target="_blank" rel="noreferrer">API</a>
     </div>
   </header>
@@ -116,8 +118,8 @@
             <div class="advanced-grid">
               <div class="mini-field"><label for="f0Method">F0 算法</label><select id="f0Method"><option value="rmvpe">RMVPE · 推荐</option><option value="yin">YIN · 轻量</option></select></div>
               <div class="mini-field"><label for="runs">重复运行</label><select id="runs"><option value="1">1 次</option><option value="3">3 次 · 基准</option><option value="5">5 次 · 基准</option></select></div>
-              <div class="mini-field"><label for="segmentSeconds">长音频分段</label><select id="segmentSeconds"><option value="0">不分段</option><option value="30">30 秒</option><option value="60">60 秒</option><option value="90">90 秒</option><option value="120">120 秒</option></select></div>
-              <div class="mini-field"><label for="segmentAction">输出方式</label><select id="segmentAction"><option value="merge">合并为一首</option><option value="separate">同时输出分段</option></select></div>
+              <div class="mini-field"><label for="segmentSeconds">长音频分段</label><select id="segmentSeconds"><option value="0">不分段</option><option value="30">30 秒</option><option value="60" selected>60 秒</option><option value="90">90 秒</option><option value="120">120 秒</option></select></div>
+              <div class="mini-field"><label for="segmentAction">输出方式</label><select id="segmentAction"><option value="merge" selected>合并为一首</option><option value="separate">同时输出分段</option></select></div>
             </div>
             <div class="field-hint" id="segmentHint">长音频优先在低能量处切开，逐段转换后合并。</div>
           </details>
@@ -185,6 +187,43 @@
         <div class="benchmark-block" id="benchmarkBlock" hidden><div class="benchmark-head"><h3>重复运行</h3><span>模型加载只计算一次</span></div><div class="table-wrap compact"><table class="data-table" id="benchmarkTable"><thead><tr><th>Run</th><th>耗时</th><th>RTF</th><th>F0</th><th>推理</th><th>峰值显存</th></tr></thead><tbody></tbody></table></div></div>
         <div class="result-foot"><span id="resultFootnote">—</span><span>已写入记录</span></div>
       </section>
+    </section>
+
+    <!-- ============================ SEPARATE ============================ -->
+    <section class="tab-panel" id="tab-separate">
+      <div class="page-head"><div><h1>人声分离</h1><p>仅提取人声和伴奏，不做 RVC 转换。适合先拿到干声或伴奏再处理。</p></div></div>
+      <div class="separate-grid">
+        <section class="panel">
+          <div class="panel-head"><div>输入歌曲</div><span class="panel-note">DEMUCS · 2 STEMS</span></div>
+          <div class="dropzone" id="sepDropzone" tabindex="0" role="button">
+            <input type="file" id="sepFileInput" accept=".wav,.mp3,.flac,.ogg,.oga,audio/*" hidden />
+            <div class="drop-icon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <div class="drop-title">拖入歌曲，或 <span>点击选择</span></div>
+            <div class="drop-sub">输出人声 WAV + 伴奏 WAV，44.1 kHz 立体声</div>
+          </div>
+          <div class="file-card" id="sepFileCard" hidden>
+            <div class="file-top"><div class="file-icon">♫</div><div class="file-name-wrap"><div class="file-name" id="sepFileName">song.mp3</div><div class="file-sub" id="sepFileSub">—</div></div><button class="ghost-btn" id="sepRemove">移除</button></div>
+            <canvas class="wave-canvas" id="sepInputWave" height="70"></canvas>
+            <audio id="sepInputAudio" controls preload="metadata"></audio>
+          </div>
+          <div class="control-grid two">
+            <div class="field"><label class="field-label">设备</label><div class="segmented" id="sepDeviceSeg"><button class="seg is-active" data-device="gpu">GPU</button><button class="seg" data-device="cpu">CPU</button></div><div class="field-hint">GPU 更快；CPU 不占显存。</div></div>
+          </div>
+          <div class="action-row"><span class="preset-hint" id="sepHint">Demucs htdemucs · 人声 / 伴奏</span><button class="convert-btn" id="sepBtn"><span class="convert-btn-main">开始分离</span><span class="convert-btn-sub">仅提取音轨</span></button></div>
+        </section>
+        <section class="panel output-panel">
+          <div class="panel-head"><div>分离结果</div><span class="panel-note" id="sepStatusLabel">READY</span></div>
+          <div id="sepEmpty" class="empty-state"><div class="empty-icon">分</div><p>上传歌曲并开始分离</p><small>不加载 RVC 模型，只运行 Demucs</small></div>
+          <div id="sepProgress" class="tts-progress" hidden><div class="progress-head"><div><h2 id="sepStage">分离中…</h2></div><span id="sepPercent">0%</span></div><div class="progress-track"><div class="progress-fill" id="sepFill"></div></div></div>
+          <div id="sepResult" hidden>
+            <div class="stem-grid">
+              <div class="stem-card"><div class="ab-head"><span>人声</span><span class="ab-tag accent">VOCALS</span></div><audio id="sepVocalsAudio" controls></audio><a class="download-btn primary-download" id="sepDownloadVocals" download>下载人声 WAV</a></div>
+              <div class="stem-card"><div class="ab-head"><span>伴奏</span><span class="ab-tag">ACCOMPANIMENT</span></div><audio id="sepAccompanimentAudio" controls></audio><a class="download-btn" id="sepDownloadAccompaniment" download>下载伴奏 WAV</a></div>
+            </div>
+            <div class="metrics-grid compact" id="sepMetrics"></div>
+          </div>
+        </section>
+      </div>
     </section>
 
     <!-- ============================ TTS ============================ -->
@@ -290,12 +329,35 @@
         <section class="panel"><div class="panel-head"><div>运行环境</div></div><div class="settings-body"><p>PyTorch <code>2.11.0+cu128</code> · CUDA · RTX 3060 Laptop 6GB</p><p>RVC 核心：Applio（MIT，精简 vendor） · ContentVec · RMVPE · FAISS</p><p>人声分离：Demucs htdemucs · TTS：Edge / Windows SAPI · 实时音频：PortAudio</p><p>数据目录：<code>data/</code> · 输出：<code>data/jobs/</code></p></div></section>
         <section class="panel"><div class="panel-head"><div>接口</div></div><div class="settings-body api-list"><p><code>POST /api/convert</code> 离线转换</p><p><code>POST /api/tts</code> 文转声</p><p><code>POST /api/realtime/start</code> 实时变声</p><p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p></div></section>
       </div>
+      <section class="panel" id="authKeysPanel" hidden>
+        <div class="panel-head"><div>API 密钥</div><div class="key-actions"><button class="text-btn" id="createKey">生成密钥</button><button class="text-btn" id="logoutButton">退出登录</button></div></div>
+        <div class="settings-body">
+          <p class="muted">把密钥放在 <code>Authorization: Bearer &lt;key&gt;</code> 或 <code>X-API-Key</code>。密钥只在生成时显示一次。</p>
+          <div class="key-create-row"><input id="keyName" placeholder="密钥名称，例如 我的脚本" /><button class="ghost-btn" id="createKeyInline">生成</button></div>
+          <div id="newKeyBox" class="new-key" hidden><code id="newKeyValue"></code><button class="text-btn" id="copyKey">复制</button></div>
+          <div id="keyList" class="key-list"></div>
+        </div>
+      </section>
+
       <section class="panel"><div class="panel-head"><div>授权与致谢</div></div><div class="settings-body"><p>大肥鱼模型：FeiyuVoice-RVC v2，仅限个人非商业使用，详见 <code>models/feiyu/NOTICE.md</code>。</p><p>二次元模型：CC-BY-NC 4.0，角色/语音版权归原权利方，仅限非商业二次创作，详见 <code>models/anime/NOTICE.md</code>。</p><p>Demucs htdemucs 权重按上游研究/非商业条款使用。EasyRVC 应用代码 MIT。</p></div></section>
     </section>
   </main>
 
   <footer class="footer"><span>EasyRVC · 本地运行</span><span id="footerGpu">—</span></footer>
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <div class="login-screen" id="loginScreen" hidden>
+    <form class="login-card" id="loginForm">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 44 44" fill="none"><path d="M8.5 22c0-6.2 5-10.7 11.5-10.7 4.7 0 8.2 2.3 10.3 5.5L36 13.6v16.8l-5.7-3.2C28.2 30.4 24.7 32.7 20 32.7 13.5 32.7 8.5 28.2 8.5 22Z" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="20.5" r="1.6" fill="currentColor"/><path d="M12 26c2.8 1.8 5.5 2.5 8.2 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </div>
+      <h2>登录 EasyRVC</h2>
+      <p>公网模式已启用，输入管理员密码。</p>
+      <input type="password" id="loginPassword" autocomplete="current-password" placeholder="管理员密码" />
+      <button class="convert-btn" type="submit"><span class="convert-btn-main">登录</span></button>
+      <div class="login-error" id="loginError"></div>
+    </form>
+  </div>
 
   <dialog class="modal" id="jobDialog">
     <div class="modal-head"><div><h2 id="dialogTitle">任务详情</h2></div><button class="ghost-btn" id="closeDialog">关闭</button></div>

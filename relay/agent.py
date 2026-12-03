@@ -1,0 +1,335 @@
+#!/usr/bin/env python
+"""Local EasyRVC agent: polls a public relay, runs jobs, uploads results.
+
+Example:
+    python -m relay.agent --relay https://relay.example.com \\
+        --token "$RELAY_AGENT_TOKEN" --local http://127.0.0.1:7860
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import requests
+
+TERMINAL = {"done", "failed", "cancelled", "interrupted"}
+
+
+class Agent:
+    def __init__(
+        self,
+        relay: str,
+        token: str,
+        local: str,
+        agent_id: str,
+        local_key: str = "",
+        name: str = "",
+    ):
+        self.relay = relay.rstrip("/")
+        self.local = local.rstrip("/")
+        self.token = token
+        self.agent_id = agent_id
+        self.local_key = local_key
+        self.name = name or agent_id
+        self.session = requests.Session()
+        self.session.headers.update({"X-Agent-Token": token, "X-Agent-Id": agent_id})
+
+    def log(self, message: str) -> None:
+        print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
+
+    @property
+    def local_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.local_key}"} if self.local_key else {}
+
+    def local_models(self) -> list[dict[str, Any]]:
+        response = self.session.get(
+            f"{self.local}/api/system", headers=self.local_headers, timeout=30
+        )
+        response.raise_for_status()
+        models = response.json().get("models") or {}
+        result = []
+        for model in models.values():
+            if model.get("ready"):
+                result.append(
+                    {
+                        "id": model.get("id"),
+                        "name": model.get("name"),
+                        "version": model.get("version"),
+                        "sample_rate": model.get("sample_rate"),
+                    }
+                )
+        return result
+
+    def register(self) -> None:
+        payload = {"name": self.name, "models": self.local_models()}
+        response = self.session.post(
+            f"{self.relay}/agent/register", json=payload, timeout=30
+        )
+        response.raise_for_status()
+        self.log(f"registered {self.agent_id} with {len(payload['models'])} models")
+
+    def poll(self, wait: int = 20) -> dict[str, Any] | None:
+        response = self.session.get(
+            f"{self.relay}/agent/poll", params={"wait": wait}, timeout=wait + 15
+        )
+        response.raise_for_status()
+        job = response.json().get("job")
+        return job
+
+    # ----------------------------------------------------------------- local
+    def run_local(self, task: dict[str, Any]) -> dict[str, Any]:
+        params = task.get("params") or {}
+        kind = task.get("kind")
+        common = {
+            "device": params.get("device", "gpu"),
+            "f0_device": params.get("f0_device", "cpu"),
+            "pitch": str(params.get("pitch", 0)),
+            "index_rate": str(params.get("index_rate", 0.3)),
+            "protect": str(params.get("protect", 0.33)),
+            "rms_mix": str(params.get("rms_mix", 1.0)),
+            "f0_method": params.get("f0_method", "rmvpe"),
+            "model_id": params.get("model_id", "feiyu"),
+        }
+        if kind == "separate":
+            input_path = self.download_input(task)
+            try:
+                with input_path.open("rb") as handle:
+                    response = self.session.post(
+                        f"{self.local}/api/separate",
+                        files={"file": (task.get("input_name") or input_path.name, handle)},
+                        data={"device": params.get("device", "gpu")},
+                        headers=self.local_headers,
+                        timeout=120,
+                    )
+                response.raise_for_status()
+                return response.json()["job"]
+            finally:
+                input_path.unlink(missing_ok=True)
+
+        if kind == "tts":
+            form = {
+                **common,
+                "text": params.get("text", ""),
+                "tts_engine": params.get("tts_engine", "auto"),
+                "voice": params.get("voice", ""),
+            }
+            response = self.session.post(
+                f"{self.local}/api/tts",
+                data=form,
+                headers=self.local_headers,
+                timeout=180,
+            )
+            response.raise_for_status()
+            return response.json()["job"]
+
+        input_path = self.download_input(task)
+        try:
+            form = {
+                **common,
+                "runs": str(params.get("runs", 1)),
+                "keep_accompaniment": str(bool(params.get("keep_accompaniment", True))).lower(),
+                "vocal_gain_db": str(params.get("vocal_gain_db", 0)),
+                "accompaniment_gain_db": str(params.get("accompaniment_gain_db", 0)),
+                "segment_seconds": str(params.get("segment_seconds", 0)),
+                "segment_action": params.get("segment_action", "merge"),
+            }
+            with input_path.open("rb") as handle:
+                response = self.session.post(
+                    f"{self.local}/api/convert",
+                    files={"file": (task.get("input_name") or input_path.name, handle)},
+                    data=form,
+                    headers=self.local_headers,
+                    timeout=120,
+                )
+            response.raise_for_status()
+            return response.json()["job"]
+        finally:
+            input_path.unlink(missing_ok=True)
+
+    def download_input(self, task: dict[str, Any]) -> Path:
+        url = self.relay + task.get("input_url", "")
+        response = self.session.get(url, timeout=120)
+        response.raise_for_status()
+        directory = Path(tempfile.mkdtemp(prefix="easyrvc-agent-"))
+        target = directory / (task.get("input_name") or "input.wav")
+        target.write_bytes(response.content)
+        return target
+
+    def wait_local(self, local_job: dict[str, Any], relay_task: dict[str, Any]) -> dict[str, Any]:
+        job_id = local_job["id"]
+        last = ""
+        while True:
+            response = self.session.get(
+                f"{self.local}/api/jobs/{job_id}", headers=self.local_headers, timeout=30
+            )
+            response.raise_for_status()
+            job = response.json()
+            signature = f"{job.get('status')}:{job.get('stage')}:{job.get('progress')}"
+            if signature != last:
+                last = signature
+                try:
+                    self.session.post(
+                        f"{self.relay}/agent/jobs/{relay_task['id']}/progress",
+                        json={
+                            "status": "running",
+                            "stage": job.get("stage", "处理中"),
+                            "progress": job.get("progress", 0),
+                        },
+                        timeout=20,
+                    )
+                except Exception:
+                    pass
+            if job.get("status") in TERMINAL:
+                return job
+            time.sleep(0.8)
+
+    def upload_result(self, relay_task: dict[str, Any], job: dict[str, Any]) -> None:
+        job_id = job["id"]
+        if relay_task.get("kind") == "separate":
+            files: list[tuple[str, tuple[str, bytes, str]]] = []
+            for stem in job.get("stems") or []:
+                response = self.session.get(
+                    self.local + stem["url"], headers=self.local_headers, timeout=120
+                )
+                response.raise_for_status()
+                name = f"{stem.get('name', 'stem')}.wav"
+                files.append(("stems", (name, response.content, "audio/wav")))
+            form = {
+                "metrics": json.dumps(job.get("metrics") or {}, ensure_ascii=False),
+                "elapsed": str((job.get("metrics") or {}).get("separation_s", 0)),
+                "input_duration": str(job.get("input_duration", 0) or 0),
+            }
+            result = self.session.post(
+                f"{self.relay}/agent/jobs/{relay_task['id']}/complete",
+                files=files,
+                data=form,
+                timeout=300,
+            )
+            if not result.ok:
+                raise RuntimeError(f"relay complete failed: {result.status_code} {result.text[:300]}")
+            self.log(f"uploaded {relay_task['id']}")
+            return
+        files: list[tuple[str, tuple[str, bytes, str]]] = []
+        response = self.session.get(
+            f"{self.local}/api/jobs/{job_id}/audio",
+            headers=self.local_headers,
+            timeout=120,
+        )
+        response.raise_for_status()
+        files.append(("file", ("output.wav", response.content, "audio/wav")))
+        try:
+            mp3 = self.session.get(
+                f"{self.local}/api/jobs/{job_id}/audio",
+                params={"format": "mp3"},
+                headers=self.local_headers,
+                timeout=120,
+            )
+            if mp3.ok:
+                files.append(("mp3", ("output.mp3", mp3.content, "audio/mpeg")))
+        except Exception:
+            pass
+        for segment in job.get("segments") or []:
+            try:
+                audio = self.session.get(
+                    self.local + (segment.get("url") or segment.get("audio_url")),
+                    headers=self.local_headers,
+                    timeout=120,
+                )
+                if audio.ok:
+                    files.append(
+                        (
+                            "segments",
+                            (f"segment-{int(segment['index']):03d}.wav", audio.content, "audio/wav"),
+                        )
+                    )
+            except Exception:
+                continue
+        metrics = job.get("metrics") or {}
+        form = {
+            "metrics": json.dumps(metrics, ensure_ascii=False),
+            "elapsed": str(metrics.get("total_s", job.get("elapsed", 0)) or 0),
+            "input_duration": str(job.get("input_duration", 0) or 0),
+        }
+        result = self.session.post(
+            f"{self.relay}/agent/jobs/{relay_task['id']}/complete",
+            files=files,
+            data=form,
+            timeout=300,
+        )
+        if not result.ok:
+            raise RuntimeError(f"relay complete failed: {result.status_code} {result.text[:300]}")
+        self.log(f"uploaded {relay_task['id']}")
+
+    def handle(self, task: dict[str, Any]) -> None:
+        self.log(f"got {task['id']} ({task.get('kind')})")
+        try:
+            local_job = self.run_local(task)
+            job = self.wait_local(local_job, task)
+            if job.get("status") == "done":
+                self.upload_result(task, job)
+            else:
+                self.fail(task, job.get("error") or f"local status {job.get('status')}")
+        except Exception as exc:
+            self.fail(task, str(exc))
+
+    def fail(self, task: dict[str, Any], error: str) -> None:
+        self.log(f"failed {task['id']}: {error}")
+        try:
+            self.session.post(
+                f"{self.relay}/agent/jobs/{task['id']}/fail",
+                json={"error": error[:1000]},
+                timeout=20,
+            )
+        except Exception:
+            pass
+
+    def loop(self, once: bool = False, wait: int = 20) -> None:
+        self.register()
+        last_heartbeat = 0.0
+        while True:
+            if time.time() - last_heartbeat > 30:
+                try:
+                    self.register()
+                except Exception as exc:
+                    self.log(f"heartbeat failed: {exc}")
+                last_heartbeat = time.time()
+            try:
+                task = self.poll(wait)
+            except Exception as exc:
+                self.log(f"poll failed: {exc}")
+                time.sleep(5)
+                continue
+            if task:
+                self.handle(task)
+                if once:
+                    return
+            elif once:
+                return
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="EasyRVC relay agent")
+    parser.add_argument("--relay", default=os.environ.get("RELAY_URL", ""))
+    parser.add_argument("--token", default=os.environ.get("RELAY_AGENT_TOKEN", ""))
+    parser.add_argument("--local", default=os.environ.get("EASYRVC_URL", "http://127.0.0.1:7860"))
+    parser.add_argument("--local-key", default=os.environ.get("EASYRVC_API_KEY", ""))
+    parser.add_argument("--id", default=os.environ.get("RELAY_AGENT_ID", "local-gpu"))
+    parser.add_argument("--name", default=os.environ.get("RELAY_AGENT_NAME", "本地 GPU"))
+    parser.add_argument("--wait", type=int, default=20)
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    if not args.relay or not args.token:
+        raise SystemExit("需要 --relay 和 --token（或 RELAY_URL / RELAY_AGENT_TOKEN）")
+    Agent(args.relay, args.token, args.local, args.id, args.local_key, args.name).loop(
+        once=args.once, wait=args.wait
+    )
+
+
+if __name__ == "__main__":
+    main()
