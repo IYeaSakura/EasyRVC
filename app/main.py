@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -38,6 +39,14 @@ from .engine import EngineError, RVCEngine
 from .jobs import JobManager
 
 APP_VERSION = "1.0.0"
+# TODO(realtime): the voice changer is disabled until its quality is reworked.
+# Set EASYRVC_ENABLE_REALTIME=1 only for local experiments.
+REALTIME_ENABLED = os.environ.get("EASYRVC_ENABLE_REALTIME", "0").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 _db: Database | None = None
 _engine: RVCEngine | None = None
 _jobs: JobManager | None = None
@@ -281,7 +290,7 @@ def system():
         "runtime": engine().system_info(),
         "separation": separator.status(),
         "tts": tts.status(),
-        "realtime": realtime_manager().status(),
+        "realtime": {**realtime_manager().status(), "available": REALTIME_ENABLED},
         "limits": {
             "max_upload_mb": round(MAX_UPLOAD_BYTES / (1024 * 1024), 1),
             "max_duration_s": 600,
@@ -410,16 +419,22 @@ def unload_engine():
 
 @app.get("/api/realtime/devices")
 def realtime_devices():
+    if not REALTIME_ENABLED:
+        raise HTTPException(status_code=501, detail="实时变声暂时停用（TODO：质量重做后再开放）")
     return realtime_manager().devices()
 
 
 @app.get("/api/realtime/status")
 def realtime_status():
-    return realtime_manager().status()
+    if not REALTIME_ENABLED:
+        return {"running": False, "available": False, "todo": "实时变声暂未开放"}
+    return {**realtime_manager().status(), "available": True}
 
 
 @app.post("/api/realtime/start")
 def realtime_start(payload: dict[str, Any]):
+    if not REALTIME_ENABLED:
+        raise HTTPException(status_code=501, detail="实时变声暂时停用（TODO：质量重做后再开放）")
     try:
         return {"ok": True, "status": realtime_manager().start(payload)}
     except realtime.RealtimeError as exc:
@@ -430,6 +445,8 @@ def realtime_start(payload: dict[str, Any]):
 
 @app.post("/api/realtime/stop")
 def realtime_stop():
+    if not REALTIME_ENABLED:
+        return {"ok": True, "status": {"running": False, "available": False}}
     realtime_manager().stop()
     return {"ok": True, "status": realtime_manager().status()}
 

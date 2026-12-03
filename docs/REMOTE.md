@@ -49,7 +49,7 @@ X-API-Key: ezrvc_xxxxxxxxx
 | scope | 能力 |
 |---|---|
 | `read` | 状态、模型、任务查询、历史、音频下载 |
-| `convert` | 转换、TTS、取消任务、实时变声控制 |
+| `convert` | 转换、TTS、人声分离、取消任务 |
 | `admin` | 管理 API 密钥；同时拥有全部权限 |
 
 默认新密钥是 `read,convert`。WebUI 登录会话拥有全部权限。
@@ -62,7 +62,6 @@ X-API-Key: ezrvc_xxxxxxxxx
 POST /api/convert
 POST /api/separate
 POST /api/tts
-POST /api/realtime/start
 GET  /api/jobs/{id}
 GET  /api/jobs/{id}/audio
 GET  /api/jobs/{id}/segments/{index}/audio
@@ -80,7 +79,7 @@ POST /api/auth/keys
 DELETE /api/auth/keys/{id}
 ```
 
-`/api/realtime/start` 控制的是**服务器本机**的音频设备；如果只想远程创建离线转换任务，用 `/api/convert` 和 `/api/tts`。
+实时变声暂时从 UI 移除（`TODO(realtime)`），远程使用请调用 `/api/convert`、`/api/separate` 和 `/api/tts`。
 
 ### 示例
 

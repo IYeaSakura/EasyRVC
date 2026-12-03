@@ -10,7 +10,7 @@
 
 ![EasyRVC WebUI](docs/ui.png)
 
-## 五种模式
+## 四种模式
 
 | 模式 | 输入 | 处理链路 |
 |---|---|---|
@@ -18,9 +18,8 @@
 | **转换台 · 歌曲** | 带 BGM 的整首歌 | Demucs 分离人声/伴奏 → 逐段 RVC → 混回伴奏 → 立体声 WAV |
 | **人声分离** | 歌曲 | Demucs → 人声 WAV + 伴奏 WAV（不做 RVC） |
 | **TTS 文转声** | 文本 | Edge TTS / Windows SAPI 生成基础人声 → RVC → 大肥鱼语音 |
-| **变声器** | 麦克风 | 实时分块 RVC → 耳机耳返（PortAudio） |
 
-GPU / CPU 在转换台、TTS 和变声器里都可以切换；6GB 显存建议把 F0 提取放在 CPU。
+GPU / CPU 在转换台和 TTS 里都可以切换；6GB 显存建议把 F0 提取放在 CPU。
 
 ## 核心能力
 
@@ -28,7 +27,6 @@ GPU / CPU 在转换台、TTS 和变声器里都可以切换；6GB 显存建议�
 - **长音频分段**：30 / 60 / 90 / 120 秒一段，优先在低能量处切开；可合并成一首，也可以同时输出每段结果。
 - **人声分离**：只提取人声和伴奏，适合先拿干声或伴奏。
 - **TTS 文转声**：优先 Edge TTS（自然停顿），失败自动回退 Windows SAPI（完全离线）；随后用 RVC 转成肥鱼音色。
-- **实时变声器**：麦克风输入 + 耳机耳返，可选 120/200/300/400 ms 分段；实时电平、延迟、欠载统计。
 - **GPU / CPU 切换**：任务级选择设备；模型加载耗时单独记录。
 - **F0 设备可选**：6GB 显存默认 RMVPE 在 CPU，声码器在 GPU，实测峰值约 1.0 GB。
 - **研究级记录**：RTF、Speed×、分离耗时、F0、推理、混音、模型加载、峰值显存、CPU 占用、分段数。
@@ -101,7 +99,7 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 | `hutao` | 胡桃 · Hu Tao | 原神 | 30 MB |
 | `yae` | 八重神子 · Yae Miko | 原神 | 30 MB |
 
-这些模型使用 **CC-BY-NC 4.0**，角色/语音版权归米哈游等原权利方，仅限个人非商业二次创作，禁止二次配布。下载后会自动写入 `models/anime/<id>/model.json`，刷新页面即可在转换台、TTS、变声器的模型下拉框中选择。
+这些模型使用 **CC-BY-NC 4.0**，角色/语音版权归米哈游等原权利方，仅限个人非商业二次创作，禁止二次配布。下载后会自动写入 `models/anime/<id>/model.json`，刷新页面即可在转换台、TTS 的模型下拉框中选择。
 
 ![EasyRVC model library](docs/models.png)
 
@@ -156,7 +154,7 @@ Richopera 模型发布作品时需按模型卡署名：诗萌 `角色cv：可可
 - `rms_mix` 越高越贴固定响度，低一些更保留原始强弱；
 - 男声转女声通常需要 +12 左右的音高，女声转女声一般 0。
 
-EasyRVC 把推荐值和用户覆盖值都放在 `model.json` / 浏览器本地：切换模型自动带出，修改后按模型记忆。TTS 和实时变声也会读取同一套推荐值。
+EasyRVC 把推荐值和用户覆盖值都放在 `model.json` / 浏览器本地：切换模型自动带出，修改后按模型记忆。TTS 也会读取同一套推荐值。
 
 ### 人声分离
 
@@ -176,15 +174,6 @@ EasyRVC 把推荐值和用户覆盖值都放在 `model.json` / 浏览器本地�
 3. 点击生成；Edge TTS 需要联网，SAPI 完全离线但机械感更强。
 4. 生成完成后试听 / 下载 WAV 或 MP3。
 
-### 变声器
-
-![EasyRVC realtime](docs/realtime.png)
-
-1. 选择麦克风和耳返输出设备（建议耳机/声卡，避免扬声器回授）。
-2. 分段延迟默认 400 ms；追求更低延迟可试 200 ms，CPU 模式通常无法实时。
-3. 点击“启动变声器”，首次会加载模型；说话时观察 MIC/OUT 电平。
-4. 实时面板显示延迟、推理帧、欠载；停止后释放音频设备。
-
 ## 设备与性能建议
 
 RTX 3060 Laptop 6GB 实测：
@@ -192,7 +181,6 @@ RTX 3060 Laptop 6GB 实测：
 - 歌曲 266 s，Demucs + 5 段 RVC + 混音：总耗时 **46.3 s**，端到端 RTF **0.174**，峰值显存约 **1.0 GB**。
 - 70 s 歌曲，3 段：总耗时 **12.8 s**，RTF **0.182**；其中分离 7.6 s、混音 0.3 s。
 - 10 s TTS 转声：RVC 约 **1.2 s**，RTF **0.29**。
-- 实时变声：400 ms 分段，实测端到端延迟约 **0.65–0.7 s**；GPU 推荐，CPU 可能跟不上。
 
 6GB 省显存建议：
 
@@ -272,19 +260,6 @@ tts_engine=auto|edge|sapi
 voice=zh-CN-XiaoxiaoNeural
 ```
 
-### 实时变声
-
-```http
-GET  /api/realtime/devices
-POST /api/realtime/start
-Content-Type: application/json
-{ "device":"gpu", "f0_device":"cpu", "input_device":1, "output_device":6,
-  "chunk_ms":400, "monitor_gain":1.0, "pitch":0, "index_rate":0.3, "protect":0.33 }
-
-GET  /api/realtime/status
-POST /api/realtime/stop
-```
-
 任务接口：
 
 - `GET /api/jobs/{id}` → 状态 / 进度 / metrics / segments
@@ -306,7 +281,7 @@ app/main.py  FastAPI routes / static files
         ├── app/engine.py    设备切换、分离/分段/混音编排、计时、显存
         ├── app/separator.py Demucs 分离 + 人声/伴奏混音
         ├── app/tts.py       Edge TTS / Windows SAPI
-        ├── app/realtime.py  麦克风 PortAudio 实时变声 + 耳返
+        ├── app/realtime.py  TODO 实时变声（UI 已移除，保留实验代码）
         ├── app/audio.py     miniaudio 解码 / 立体声 WAV / 波形 / MP3
         ├── app/db.py        SQLite jobs 表 + CSV 数据
         └── app/config.py    模型清单、路径、限制
@@ -332,7 +307,7 @@ data/                SQLite、上传与输出（运行时生成）
 
 - RVC 只转换人声，不“理解”音乐；歌曲模式必须先分离，否则 BGM 会被当成内容，导致发音模糊且 BGM 消失。现在默认歌曲模式会自动分离并混回。
 - 歌唱咬字受原唱、音域、模型训练集影响。清晰度优先时可试“清晰优先”参数，或降低 `index_rate`。
-- 实时变声是分块推理，默认 400 ms 分段约有 0.65–0.7 s 延迟；CPU 模式通常无法实时。请戴耳机避免啸叫。
+- 实时变声暂时从 UI 移除（`TODO(realtime)`）；代码保留在 `app/realtime.py`，等分块/上下文/延迟方案重做后再开放。
 - TTS 的 Edge 引擎需要联网；SAPI 离线但机械感更强。两者的 GPU/CPU 选择作用于后续 RVC 音色转换。
 - 模型仅限 **个人、非商业用途**；Demucs `htdemucs` 权重同样按上游研究/非商业条款使用。详见 `models/feiyu/NOTICE.md` 与 `NOTICE.md`。
 
@@ -358,5 +333,5 @@ EasyRVC 提供两种远程方式，详见 [docs/REMOTE.md](docs/REMOTE.md)：
 .\.venv\Scripts\python.exe -m relay.agent --relay https://relay.example.com --token agent_xxx
 ```
 
-实时变声器现在使用单一的 duplex 音频流，按模型实际目标采样率重采样（48 kHz 模型不再被错误地按 40 kHz 处理），并加入 120 ms 上下文和 30 ms 边界交叉淡化。默认 400 ms 分段；降低到 200/300 ms 会减少延迟但增加欠载风险。
+实时变声器暂时从 UI 移除（`TODO(realtime)`）；后端实验代码保留，等质量重做后再接入。
 

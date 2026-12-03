@@ -25,7 +25,6 @@
       <button class="tab is-active" data-tab="convert">声音转换</button>
       <button class="tab" data-tab="separate">人声分离</button>
       <button class="tab" data-tab="tts">TTS</button>
-      <button class="tab" data-tab="realtime">实时变声</button>
       <button class="tab" data-tab="research">记录 <span class="tab-count" id="tabCount">0</span></button>
       <button class="tab" data-tab="about">设置</button>
     </nav>
@@ -260,41 +259,7 @@
       </div>
     </section>
 
-    <!-- ============================ REALTIME ============================ -->
-    <section class="tab-panel" id="tab-realtime">
-      <div class="page-head"><div><h1>实时变声</h1><p>麦克风 → 模型推理 → 耳机耳返。请戴耳机，避免回授。</p></div></div>
-      <div class="realtime-grid">
-        <section class="panel">
-          <div class="panel-head"><div>设备与参数</div><span class="panel-note" id="rtDeviceState">检测中</span></div>
-          <div class="form-grid">
-            <div class="mini-field"><label for="rtInput">麦克风</label><select id="rtInput"></select></div>
-            <div class="mini-field"><label for="rtOutput">耳返输出</label><select id="rtOutput"></select></div>
-            <div class="mini-field"><label for="rtModel">音色模型</label><select id="rtModel"></select></div>
-            <div class="mini-field"><label for="rtChunk">分段延迟</label><select id="rtChunk"><option value="120">120 ms</option><option value="200">200 ms</option><option value="300">300 ms</option><option value="400" selected>400 ms</option></select></div>
-          </div>
-          <div class="control-grid two">
-            <div class="field"><label class="field-label">设备</label><div class="segmented" id="rtDeviceSeg"><button class="seg is-active" data-device="gpu">GPU</button><button class="seg" data-device="cpu">CPU</button></div></div>
-            <div class="field"><label class="field-label">F0</label><div class="segmented" id="rtF0Seg"><button class="seg is-active" data-f0="cpu">CPU</button><button class="seg" data-f0="gpu">GPU</button></div></div>
-          </div>
-          <div class="params compact">
-            <div class="slider-row"><div class="slider-label"><span>音高</span></div><input type="range" id="rtPitch" min="-12" max="12" step="1" value="0" /><output id="rtPitchValue">0</output></div>
-            <div class="slider-row"><div class="slider-label"><span>索引率</span></div><input type="range" id="rtIndex" min="0" max="1" step="0.05" value="0.3" /><output id="rtIndexValue">0.30</output></div>
-            <div class="slider-row"><div class="slider-label"><span>保护</span></div><input type="range" id="rtProtect" min="0" max="0.5" step="0.01" value="0.33" /><output id="rtProtectValue">0.33</output></div>
-          </div>
-          <div class="form-grid two">
-            <div class="mini-field"><label for="rtMonitor">耳返音量</label><select id="rtMonitor"><option value="1">100%</option><option value="0.7">70%</option><option value="0.4">40%</option><option value="0">静音</option></select></div>
-          </div>
-          <button class="convert-btn" id="rtStart"><span class="convert-btn-main">启动变声器</span><span class="convert-btn-sub">麦克风实时转换 + 耳返</span></button>
-          <button class="ghost-btn rt-stop" id="rtStop" disabled>停止</button>
-        </section>
-        <section class="panel monitor-panel">
-          <div class="panel-head"><div>监听</div><span class="panel-note" id="rtState">IDLE</span></div>
-          <div class="rt-stage"><div class="rt-orb" id="rtOrb"><span></span></div><div class="rt-live-label" id="rtLiveLabel">等待启动</div></div>
-          <div class="rt-levels"><div class="rt-level"><span>MIC</span><div><i id="rtInLevel"></i></div></div><div class="rt-level"><span>OUT</span><div><i id="rtOutLevel"></i></div></div></div>
-          <div class="rt-stats" id="rtStats"><div><span>延迟</span><strong>—</strong></div><div><span>帧</span><strong>—</strong></div><div><span>欠载</span><strong>—</strong></div><div><span>设备</span><strong>—</strong></div></div>
-        </section>
-      </div>
-    </section>
+    <!-- TODO(realtime): 实时变声器暂时从 UI 移除；保留后端代码，后续重做后再接入。 -->
 
     <!-- ============================ RESEARCH ============================ -->
     <section class="tab-panel" id="tab-research">
@@ -327,7 +292,7 @@
       </section>
       <div class="settings-grid">
         <section class="panel"><div class="panel-head"><div>运行环境</div></div><div class="settings-body"><p>PyTorch <code>2.11.0+cu128</code> · CUDA · RTX 3060 Laptop 6GB</p><p>RVC 核心：Applio（MIT，精简 vendor） · ContentVec · RMVPE · FAISS</p><p>人声分离：Demucs htdemucs · TTS：Edge / Windows SAPI · 实时音频：PortAudio</p><p>数据目录：<code>data/</code> · 输出：<code>data/jobs/</code></p></div></section>
-        <section class="panel"><div class="panel-head"><div>接口</div></div><div class="settings-body api-list"><p><code>POST /api/convert</code> 离线转换</p><p><code>POST /api/tts</code> 文转声</p><p><code>POST /api/realtime/start</code> 实时变声</p><p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p></div></section>
+        <section class="panel"><div class="panel-head"><div>接口</div></div><div class="settings-body api-list"><p><code>POST /api/convert</code> 离线转换</p><p><code>POST /api/tts</code> 文转声</p><p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p></div></section>
       </div>
       <section class="panel" id="authKeysPanel" hidden>
         <div class="panel-head"><div>API 密钥</div><div class="key-actions"><button class="text-btn" id="createKey">生成密钥</button><button class="text-btn" id="logoutButton">退出登录</button></div></div>

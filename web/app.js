@@ -112,7 +112,6 @@
     $$(".tab").forEach((tab) => tab.classList.toggle("is-active", tab.dataset.tab === name));
     $$(".tab-panel").forEach((panel) => panel.classList.toggle("is-active", panel.id === `tab-${name}`));
     if (name === "research") loadResearch();
-    if (name === "realtime") loadRealtimeDevices();
     if (name === "tts") loadTtsVoices();
     if (history.replaceState) history.replaceState(null, "", `#${name}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -125,7 +124,7 @@
       if (["convert", "research", "about"].includes(name)) activateTab(name);
     });
     const initial = (location.hash || "#convert").replace("#", "");
-    if (["convert", "tts", "realtime", "research", "about"].includes(initial)) activateTab(initial);
+    if (["convert", "separate", "tts", "research", "about"].includes(initial)) activateTab(initial);
   }
 
   /* ------------------------------------------------------------- system info */
@@ -1197,7 +1196,7 @@
 
   function populateModelSelects() {
     const ready = state.models.filter((model) => model.ready);
-    for (const selector of ["#ttsModel", "#rtModel"]) {
+    for (const selector of ["#ttsModel"]) {
       const select = $(selector);
       if (!select) continue;
       const current = select.value;
@@ -1352,6 +1351,8 @@
   }
 
   /* ------------------------------------------------------------- realtime */
+  // TODO(realtime): 变声器质量未达标，当前从 UI 移除。后端 app/realtime.py
+  // 仍保留作实验代码；重新设计分块/上下文/延迟后再接入，不要直接恢复 UI。
   async function loadRealtimeDevices() {
     try {
       const info = await api("/api/realtime/devices");
@@ -1381,6 +1382,7 @@
   }
 
   function bindRealtime() {
+    if (!$("#rtStart")) return; // UI removed; see TODO above.
     $("#rtModel").addEventListener("change", applyRealtimePreset);
     $("#rtPitch").addEventListener("input", () => { $("#rtPitchValue").textContent = $("#rtPitch").value; });
     $("#rtIndex").addEventListener("input", () => { $("#rtIndexValue").textContent = Number($("#rtIndex").value).toFixed(2); });

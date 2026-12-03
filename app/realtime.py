@@ -1,4 +1,10 @@
-"""Low-latency microphone voice changer with headphone monitoring.
+"""Experimental low-latency microphone voice changer.
+
+TODO(realtime): the UI is intentionally removed because the current chunked
+RVC quality is not good enough. Keep this module as a reference, but do not
+re-enable it without redesigning latency, context windows, F0 continuity and
+CPU fallback. The public API endpoints are disabled unless
+``EASYRVC_ENABLE_REALTIME=1``.
 
 A single duplex PortAudio stream is used so input and output share one clock.
 The RVC worker keeps a short raw-audio history as left context, converts a
