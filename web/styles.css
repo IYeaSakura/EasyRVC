@@ -295,8 +295,8 @@ input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border-radius: 
 #rtfChart { display: block; width: 100%; height: 180px; padding: 6px 8px 0; }
 .chart-legend { display: flex; align-items: center; gap: 5px; padding: 0 12px 10px; color: var(--faint); font-family: var(--mono); font-size: 8px; }
 .legend-gpu, .legend-cpu { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
-.legend-gpu { background: #a78bfa; }
-.legend-cpu { background: var(--amber); margin-left: 8px; }
+.legend-gpu { background: var(--accent); }
+.legend-cpu { background: var(--secondary); margin-left: 8px; }
 .notes-panel dl { padding: 10px 14px 14px; display: grid; grid-template-columns: 62px 1fr; gap: 7px 10px; }
 .notes-panel dt { color: var(--teal); font-family: var(--mono); font-size: 8px; }
 .notes-panel dd { color: var(--muted); font-size: 9px; }

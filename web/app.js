@@ -248,6 +248,37 @@
     }
   }
 
+  /* ------------------------------------------------------------- theme */
+  const THEME_ICONS = {
+    sun: '<svg class="sun" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    moon: '<svg class="moon" viewBox="0 0 24 24" fill="none"><path d="M20 15.2A8.2 8.2 0 0 1 8.8 4a8.5 8.5 0 1 0 11.2 11.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  };
+
+  function applyTheme(theme, persist = true) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    document.documentElement.style.colorScheme = next;
+    const button = $("#themeToggle");
+    if (button) {
+      button.innerHTML = THEME_ICONS[next === "dark" ? "sun" : "moon"];
+      button.title = next === "dark" ? "切换到浅色主题" : "切换到深色主题";
+      button.setAttribute("aria-label", button.title);
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", next === "dark" ? "#141613" : "#f4f0e7");
+    if (persist) {
+      try { localStorage.setItem("easyrvc.theme", next); } catch { /* ignore */ }
+    }
+  }
+
+  function bindTheme() {
+    const current = document.documentElement.dataset.theme || "light";
+    applyTheme(current, false);
+    $("#themeToggle")?.addEventListener("click", () => {
+      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    });
+  }
+
   /* ------------------------------------------------------------- auth */
   async function loadAuth() {
     try {
@@ -1566,11 +1597,15 @@
 
   function drawRtfChart(records) {
     const canvas = $("#rtfChart");
+    const styles = getComputedStyle(document.documentElement);
+    const colorFaint = styles.getPropertyValue("--faint").trim() || "#8a887c";
+    const colorGpu = styles.getPropertyValue("--accent").trim() || "#b84c2f";
+    const colorCpu = styles.getPropertyValue("--secondary").trim() || "#2f6b5f";
     if (!canvas) return;
     const { ctx, width, height } = setupCanvas(canvas);
     const data = records.filter((r) => r.metrics?.rtf).slice(0, 20).reverse();
     if (!data.length) {
-      ctx.fillStyle = "#5e7182";
+      ctx.fillStyle = colorFaint;
       ctx.font = "11px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.fillText("完成一次转换后，这里会出现 RTF 曲线", width / 2, height / 2);
@@ -1581,7 +1616,7 @@
     const chartH = height - padding.top - padding.bottom;
     const max = Math.max(...data.map((r) => r.metrics.rtf), 0.01) * 1.2;
     ctx.strokeStyle = "rgba(148,177,198,.12)";
-    ctx.fillStyle = "#5e7182";
+    ctx.fillStyle = colorFaint;
     ctx.font = "8px Consolas, monospace";
     ctx.textAlign = "right";
     for (let i = 0; i <= 3; i += 1) {
@@ -1598,12 +1633,12 @@
       const barH = Math.max(2, (value / max) * chartH);
       const x = padding.left + index * barW + barW * 0.2;
       const y = padding.top + chartH - barH;
-      ctx.fillStyle = job.device === "gpu" ? "#a78bfa" : "#f5b544";
+      ctx.fillStyle = job.device === "gpu" ? colorGpu : colorCpu;
       ctx.globalAlpha = 0.85;
       ctx.fillRect(x, y, Math.max(2, barW * 0.6), barH);
       ctx.globalAlpha = 1;
     });
-    ctx.fillStyle = "#5e7182";
+    ctx.fillStyle = colorFaint;
     ctx.textAlign = "center";
     ctx.fillText("older", padding.left + 18, height - 6);
     ctx.fillText("newest", width - padding.right - 22, height - 6);
@@ -1704,6 +1739,7 @@
   /* ------------------------------------------------------------- boot */
   async function init() {
     bindTabs();
+    bindTheme();
     bindAuth();
     bindControls();
     bindSeparation();

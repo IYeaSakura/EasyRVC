@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#f4f0e7" />
   <meta name="description" content="EasyRVC：本地 RVC 声音转换、人声分离与 TTS 工作台。" />
-  <meta name="color-scheme" content="light" />
+  <meta name="color-scheme" content="light dark" />
   <title>EasyRVC · 声音工作台</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png" />
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
   <link rel="manifest" href="/static/site.webmanifest" />
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
   <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/theme.css?v=1" />
 </head>
 <body>
   <header class="topbar">
@@ -39,6 +41,7 @@
       <div class="status-pill" id="gpuStatus" title="CUDA 状态">
         <span class="status-dot"></span><span id="gpuStatusText">检测中</span>
       </div>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换浅色/深色主题" title="切换浅色/深色主题"></button>
       <button class="icon-link" id="authButton" hidden>登录</button>
       <a class="icon-link" href="/docs" target="_blank" rel="noreferrer">API</a>
     </div>

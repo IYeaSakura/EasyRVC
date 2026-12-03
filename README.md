@@ -12,6 +12,10 @@
 
 ![EasyRVC WebUI](docs/ui.png)
 
+浅色 / 深色主题可随时切换，并记忆在本机：
+
+![EasyRVC dark theme](docs/ui-dark.png)
+
 ## 四种模式
 
 | 模式 | 输入 | 处理链路 |
@@ -31,7 +35,7 @@ GPU / CPU 在转换台和 TTS 里都可以切换；6GB 显存建议把 F0 提取
 - **TTS 文转声**：优先 Edge TTS（自然停顿），失败自动回退 Windows SAPI（完全离线）；随后用 RVC 转成肥鱼音色。
 - **GPU / CPU 切换**：任务级选择设备；模型加载耗时单独记录。
 - **F0 设备可选**：6GB 显存默认 RMVPE 在 CPU，声码器在 GPU，实测峰值约 1.0 GB。
-- **研究级记录**：RTF、Speed×、分离耗时、F0、推理、混音、模型加载、峰值显存、CPU 占用、分段数。
+- **研究级记录**：RTF、Speed×、分离耗时、F0、推理、混音、模型加载、峰值显存、CPU 占用、分段数；每个任务还有结构化运行日志。
 - **A/B 试听 / 分段下载 / CSV 导出 / 历史筛选**。
 - **零前端构建**：原生 HTML/CSS/JS，无 CDN、无 Node 依赖。
 
@@ -320,6 +324,12 @@ data/                SQLite、上传与输出（运行时生成）
 EasyRVC 应用代码：MIT（见 `LICENSE`）。
 RVC 推理核心：Applio MIT（见 `vendor/LICENSE-Applio.txt`）。
 大肥鱼模型、索引、角色身份与原始录音：按模型仓库 NOTICE/COPYRIGHT，**不随 MIT 代码授权**。
+
+## 关于页
+
+![EasyRVC about](docs/about.png)
+
+关于页包含作者主页 [sakurain.net](https://sakurain.net)、GitHub / Gitee 仓库、运行环境、接口和模型授权说明。
 
 ## 远程调用
 
