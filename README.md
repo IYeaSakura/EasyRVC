@@ -495,7 +495,45 @@ sudo systemctl enable --now easyrvc-relay
 sudo systemctl status easyrvc-relay
 ```
 
-### 4. 本地算力节点
+### 4. Relay 保持轻量
+
+Relay 不需要 EasyRVC 的 WebUI、PyTorch、模型、Demucs 或音频设备。镜像只包含：
+
+```text
+relay/server.py
+relay/config.py
+relay/store.py
+requirements-relay.txt
+```
+
+使用 Docker（推荐，公网机器无需装 Python）：
+
+```bash
+cp docker-compose.relay.yml docker-compose.yml
+# 修改 relay 的 RELAY_API_KEYS / RELAY_AGENT_TOKEN
+docker compose up -d --build
+```
+
+或手动：
+
+```bash
+docker build -f Dockerfile.relay -t easyrvc-relay .
+docker run -d --name easyrvc-relay \
+  -p 127.0.0.1:8080:8080 \
+  -v easyrvc-relay-data:/data \
+  -e RELAY_API_KEYS=relay_xxx \
+  -e RELAY_AGENT_TOKEN=agent_xxx \
+  easyrvc-relay
+```
+
+- 镜像基于 `python:3.12-slim`，装 `fastapi + uvicorn + multipart`；
+- 只暴露任务/文件转发接口；
+- 不需要 GPU；
+- 公网只需 Caddy/Nginx 终止 HTTPS，8080 保持本机监听。
+
+详细说明：[relay/README.md](relay/README.md)
+
+### 5. 本地算力节点
 
 本地照常安装 EasyRVC、下载模型、启动：
 
@@ -514,6 +552,7 @@ sudo systemctl status easyrvc-relay
 | **本地 EasyRVC 地址** | `http://127.0.0.1:7860` | 本地服务端口 |
 | **本地 API Key** | `ezrvc_xxx` | 仅当本地也开启 `EASYRVC_PUBLIC=1` 时填写 |
 | **保存后自动启动 Agent** | 勾选 | 下次启动 EasyRVC 自动轮询 |
+| **算力节点模式** | 勾选 | 锁定本地手动操作，只显示节点状态 / 当前任务 / 进度 / 最近任务 |
 
 按钮：
 
@@ -524,7 +563,7 @@ sudo systemctl status easyrvc-relay
 
 Agent 是 EasyRVC 启动的 **子进程**，通过出站 HTTPS 访问 Relay；不会在本地打开公网端口。
 
-### 5. 命令行方式（可选）
+### 6. 命令行方式（可选）
 
 不使用设置页时，也可以单独运行：
 
@@ -540,7 +579,7 @@ $env:RELAY_AGENT_TOKEN="agent_xxx"
 .\scripts\run_agent.ps1
 ```
 
-### 6. 用 Relay 的 API 调用
+### 7. 用 Relay 的 API 调用
 
 Relay 的客户端 API 与 EasyRVC 基本一致：
 
@@ -583,7 +622,7 @@ curl -H "Authorization: Bearer $RELAY_KEY" \
   https://relay.example.com/api/jobs/JOB_ID/audio
 ```
 
-### 7. Relay 协议
+### 8. Relay 协议
 
 Agent → Relay：
 
@@ -626,14 +665,14 @@ Relay API Key 放在：
 Authorization: Bearer relay_xxx
 ```
 
-### 8. 断线、重试与取消
+### 9. 断线、重试与取消
 
 - Agent 领取任务后 **5 分钟**没有进展，Relay 会重新排队；
 - 客户端取消后，Agent 的完成请求会被拒绝；
 - Agent 断线时任务保持 claimed，超时后自动回到 queued；
 - Relay 数据在 `RELAY_DATA`，迁移时复制整个目录即可。
 
-### 9. Relay 公网密钥管理
+### 10. Relay 公网密钥管理
 
 当前 Relay 的客户端密钥来自环境变量 `RELAY_API_KEYS`，适合个人/小团队：
 
@@ -644,6 +683,19 @@ RELAY_API_KEYS=relay_key_1,relay_key_2
 需要多租户、配额、Web 管理时，建议在 Relay 前加一层 API 网关，或后续扩展 Relay 的密钥表。
 
 ---
+
+## 算力节点模式
+
+![EasyRVC compute node](docs/node.png)
+
+设置页勾选 **算力节点模式** 并保存后，WebUI 会切换成专用的节点面板：
+
+- 隐藏转换、TTS、分离、历史等手动操作；
+- 只显示 Relay 连接、Agent 心跳、队列、当前远端任务、进度、日志和最近任务；
+- 手动调用转换/TTS/分离/模型导入等本地接口会被拒绝（HTTP 423），只有内置 Agent 携带内部令牌可以执行；
+- 顶部提供“退出节点模式”，退出后恢复正常 WebUI。
+
+适合把机器交给远端调度时使用，避免误操作。
 
 ## 算力节点设置页
 

@@ -29,6 +29,7 @@
     realtimeTimer: null,
     realtimeRunning: false,
     auth: { enabled: false, authenticated: true, kind: "local" },
+    nodeMode: false,
     sepFile: null,
     sepBusy: false,
     sepJob: null,
@@ -275,8 +276,8 @@
     const next = theme === "dark" ? "dark" : "light";
     document.documentElement.dataset.theme = next;
     document.documentElement.style.colorScheme = next;
-    const button = $("#themeToggle");
-    if (button) {
+    for (const button of [$("#themeToggle"), $("#nodeThemeToggle")]) {
+      if (!button) continue;
       button.innerHTML = THEME_ICONS[next === "dark" ? "sun" : "moon"];
       button.title = next === "dark" ? "切换到浅色主题" : "切换到深色主题";
       button.setAttribute("aria-label", button.title);
@@ -291,9 +292,9 @@
   function bindTheme() {
     const current = document.documentElement.dataset.theme || "light";
     applyTheme(current, false);
-    $("#themeToggle")?.addEventListener("click", () => {
-      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-    });
+    const toggleTheme = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    $("#themeToggle")?.addEventListener("click", toggleTheme);
+    $("#nodeThemeToggle")?.addEventListener("click", toggleTheme);
   }
 
   /* ------------------------------------------------------------- auth */
@@ -362,6 +363,11 @@
   }
 
   async function reloadAfterLogin() {
+    const relay = await loadRelay(true);
+    if (relay?.node_mode) {
+      setNodeMode(true);
+      return;
+    }
     await loadSystem();
     try {
       const stats = await api("/api/stats");
@@ -493,9 +499,11 @@
       const data = await api("/api/relay/status");
       state.relay = data;
       renderRelay(data, force);
+      return data;
     } catch (error) {
       const message = $("#relayMessage");
       if (message) { message.textContent = error.message; message.className = "relay-message is-bad"; }
+      return null;
     }
   }
 
@@ -511,6 +519,8 @@
       $("#relayToken").placeholder = data.token_set ? "已设置，留空保持不变" : "Agent Token";
       $("#relayLocalKey").placeholder = data.local_key_set ? "已设置，留空保持不变" : "本地也开公网模式时填写";
       $("#relayEnabled").checked = Boolean(data.enabled);
+      const nodeToggle = $("#relayNodeMode");
+      if (nodeToggle) nodeToggle.checked = Boolean(data.node_mode);
     }
     const stateLabel = data.running ? "RUNNING" : data.enabled ? "READY / STOPPED" : "未配置";
     $("#relayState").textContent = stateLabel;
@@ -525,6 +535,8 @@
       $("#relayMessage").className = "relay-message";
     }
     $("#relayLog").textContent = data.log_tail || "暂无 Agent 日志";
+    renderNode(data);
+    if (Boolean(data.node_mode) !== state.nodeMode) setNodeMode(Boolean(data.node_mode));
   }
 
   async function saveRelay(silent = false) {
@@ -535,7 +547,8 @@
       name: $("#relayName").value.trim(),
       local_url: $("#relayLocalUrl").value.trim(),
       local_key: $("#relayLocalKey").value.trim(),
-      enabled: $("#relayEnabled").checked,
+      enabled: $("#relayEnabled").checked || Boolean($("#relayNodeMode")?.checked),
+      node_mode: $("#relayNodeMode")?.checked || false,
     };
     const data = await api("/api/relay/config", {
       method: "PUT",
@@ -544,6 +557,7 @@
     });
     state.relay = data.relay;
     renderRelay(data.relay, true);
+    if (data.relay.node_mode) setNodeMode(true);
     if (!silent) toast("中转配置已保存", "success");
     return data.relay;
   }
@@ -561,6 +575,94 @@
       $("#relayMessage").className = "relay-message is-bad";
       toast(error.message, "error");
     }
+  }
+
+  function setNodeMode(enabled) {
+    state.nodeMode = Boolean(enabled);
+    document.body.classList.toggle("node-mode", state.nodeMode);
+    const screen = $("#nodeScreen");
+    if (screen) screen.hidden = !state.nodeMode;
+    if (state.nodeMode && state.relay) renderNode(state.relay);
+  }
+
+  function nodeLogText(entries, limit = 12) {
+    const normalized = normalizeLogs(entries).slice(-limit);
+    return normalized.length
+      ? normalized.map((entry) => {
+          const stamp = entry.t ? new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
+          return `${stamp}  ${entry.stage || ""}  ${entry.message || ""}`;
+        }).join("\n")
+      : "等待任务日志…";
+  }
+
+  function renderNode(data) {
+    if (!data) return;
+    const agent = data.agent || {};
+    const current = agent.current_job;
+    const state = agent.state || (data.running ? "starting" : "stopped");
+    const stale = Boolean(agent.stale);
+    let label = "未配置";
+    let cls = "";
+    if (data.url) {
+      if (stale) { label = "心跳超时"; cls = "is-bad"; }
+      else if (state === "error") { label = "异常"; cls = "is-bad"; }
+      else if (state === "working" || state === "uploading") { label = "任务中"; cls = "is-work"; }
+      else if (data.running) { label = "在线"; cls = "is-good"; }
+      else { label = "已停止"; cls = "is-bad"; }
+    }
+    $("#nodeState").textContent = label;
+    $("#nodeState").className = `node-state ${cls}`;
+    $("#nodeRelayUrl").textContent = data.url || "未配置 Relay";
+    $("#nodeAgentId").textContent = data.agent_id || "—";
+    $("#nodePid").textContent = data.pid || "—";
+    $("#nodeQueue").textContent = String(agent.queue_depth ?? 0);
+    $("#nodeModels").textContent = String(agent.models_count ?? 0);
+    $("#nodeWorkerState").textContent = state;
+    const age = Number(agent.age_s ?? -1);
+    $("#nodeHeartbeat").textContent = age >= 0 ? `${Math.round(age)}s 前` : "等待";
+    $("#nodeLog").textContent = data.log_tail || "暂无 Agent 日志";
+    $("#nodeLastError").textContent = agent.last_error || data.last_error || "";
+    if (!current) {
+      $("#nodeCurrent").hidden = true;
+      $("#nodeCurrentEmpty").hidden = false;
+    } else {
+      $("#nodeCurrent").hidden = false;
+      $("#nodeCurrentEmpty").hidden = true;
+      $("#nodeTaskKind").textContent = String(current.kind || "task").toUpperCase();
+      $("#nodeTaskId").textContent = current.id || "—";
+      $("#nodeTaskStage").textContent = current.stage || "处理中";
+      $("#nodeTaskMeta").textContent = [current.model_id, current.device, current.input_name].filter(Boolean).join(" · ") || "—";
+      const progress = Math.max(0, Math.min(1, Number(current.progress || 0)));
+      $("#nodeTaskFill").style.width = `${Math.max(2, progress * 100)}%`;
+      $("#nodeTaskPercent").textContent = `${Math.round(progress * 100)}%`;
+      $("#nodeTaskLogs").textContent = nodeLogText(current.logs || []);
+    }
+    const recent = agent.recent_tasks || [];
+    $("#nodeRecent").innerHTML = recent.length
+      ? recent.slice().reverse().map((task) => `<div class="node-recent-item"><div><strong>${escapeHtml(task.kind || "task")}</strong> <small>${escapeHtml(task.id || "")}</small><br><small>${escapeHtml(task.stage || "")}${task.error ? ` · ${escapeHtml(task.error)}` : ""}</small></div><small class="${task.status === "done" ? "ok" : "bad"}">${task.status === "done" ? "完成" : "失败"}</small></div>`).join("")
+      : `<div class="node-empty">暂无任务</div>`;
+  }
+
+  async function exitNodeMode() {
+    if (!confirm("退出算力节点模式并恢复本地操作？")) return;
+    try {
+      await api("/api/relay/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: false }),
+      });
+      state.nodeMode = false;
+      setNodeMode(false);
+      await loadSystem();
+      await loadRelay(true);
+      toast("已退出算力节点模式");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+
+  function bindNodeMode() {
+    $("#nodeExit")?.addEventListener("click", exitNodeMode);
   }
 
   function bindRelay() {
@@ -586,9 +688,7 @@
       } catch (error) { toast(error.message, "error"); }
     });
     if (relayPoll) clearInterval(relayPoll);
-    relayPoll = setInterval(() => {
-      if (document.querySelector('#tab-about.is-active')) loadRelay(false);
-    }, 8000);
+    relayPoll = setInterval(() => loadRelay(false), 5000);
   }
 
   /* ------------------------------------------------------------- preferences */
@@ -1925,6 +2025,7 @@
     bindAuth();
     bindModelImport();
     bindRelay();
+    bindNodeMode();
     bindControls();
     bindSeparation();
     bindFileInput();
@@ -1938,13 +2039,17 @@
       showLogin();
       return;
     }
+    const relay = await loadRelay(true);
+    if (relay?.node_mode) {
+      setNodeMode(true);
+      return;
+    }
     await loadSystem();
     try {
       const stats = await api("/api/stats");
       $("#tabCount").textContent = String(stats.total || 0);
     } catch { /* ignore */ }
     loadRecentSidebar();
-    loadRelay(true);
     setInterval(() => {
       if (document.querySelector('#tab-research.is-active')) loadStats();
     }, 30000);

@@ -30,8 +30,10 @@ class Agent:
         agent_id: str,
         local_key: str = "",
         name: str = "",
+        status_file: str = "",
     ):
         self.relay = relay.rstrip("/")
+        self.status_file = status_file
         self.local = local.rstrip("/")
         self.token = token
         self.agent_id = agent_id
@@ -39,13 +41,55 @@ class Agent:
         self.name = name or agent_id
         self.session = requests.Session()
         self.session.headers.update({"X-Agent-Token": token, "X-Agent-Id": agent_id})
+        self.state = "starting"
+        self.current_job: dict[str, Any] | None = None
+        self.last_error = ""
+        self.last_poll = 0.0
+        self.poll_count = 0
+        self.queue_depth = 0
+        self.models_count = 0
+        self.recent_tasks: list[dict[str, Any]] = []
 
     def log(self, message: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
 
+    def write_status(self, state: str | None = None, **extra: Any) -> None:
+        if not self.status_file:
+            return
+        if state:
+            self.state = state
+        payload = {
+            "state": self.state,
+            "relay": self.relay,
+            "agent_id": self.agent_id,
+            "name": self.name,
+            "current_job": self.current_job,
+            "last_error": self.last_error,
+            "last_poll": self.last_poll,
+            "poll_count": self.poll_count,
+            "queue_depth": self.queue_depth,
+            "models_count": self.models_count,
+            "recent_tasks": self.recent_tasks[-12:],
+            "updated_at": time.time(),
+        }
+        payload.update(extra)
+        try:
+            path = Path(self.status_file)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            temporary.replace(path)
+        except Exception:
+            pass
+
     @property
     def local_headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.local_key}"} if self.local_key else {}
+        headers = {}
+        if self.local_key:
+            headers["Authorization"] = f"Bearer {self.local_key}"
+        if os.environ.get("EASYRVC_AGENT_TOKEN"):
+            headers["X-EasyRVC-Agent-Token"] = os.environ["EASYRVC_AGENT_TOKEN"]
+        return headers
 
     def local_models(self) -> list[dict[str, Any]]:
         response = self.session.get(
@@ -72,15 +116,21 @@ class Agent:
             f"{self.relay}/agent/register", json=payload, timeout=30
         )
         response.raise_for_status()
-        self.log(f"registered {self.agent_id} with {len(payload['models'])} models")
+        self.models_count = len(payload["models"])
+        self.write_status("idle")
+        self.log(f"registered {self.agent_id} with {self.models_count} models")
 
     def poll(self, wait: int = 20) -> dict[str, Any] | None:
         response = self.session.get(
             f"{self.relay}/agent/poll", params={"wait": wait}, timeout=wait + 15
         )
         response.raise_for_status()
-        job = response.json().get("job")
-        return job
+        payload = response.json()
+        self.last_poll = time.time()
+        self.poll_count += 1
+        self.queue_depth = int(payload.get("queued", 0) or 0)
+        self.write_status("polling" if not payload.get("job") else "working")
+        return payload.get("job")
 
     # ----------------------------------------------------------------- local
     def run_local(self, task: dict[str, Any]) -> dict[str, Any]:
@@ -173,6 +223,17 @@ class Agent:
             signature = f"{job.get('status')}:{job.get('stage')}:{job.get('progress')}"
             if signature != last:
                 last = signature
+                self.current_job = {
+                    "id": relay_task["id"],
+                    "kind": relay_task.get("kind"),
+                    "stage": job.get("stage", "处理中"),
+                    "progress": float(job.get("progress", 0) or 0),
+                    "model_id": job.get("model_id"),
+                    "device": job.get("device"),
+                    "input_name": job.get("input_name"),
+                    "logs": (job.get("logs") or [])[-12:],
+                }
+                self.write_status("working")
                 try:
                     self.session.post(
                         f"{self.relay}/agent/jobs/{relay_task['id']}/progress",
@@ -268,18 +329,47 @@ class Agent:
 
     def handle(self, task: dict[str, Any]) -> None:
         self.log(f"got {task['id']} ({task.get('kind')})")
+        self.current_job = {
+            "id": task.get("id"),
+            "kind": task.get("kind"),
+            "stage": "领取任务",
+            "progress": 0.0,
+        }
+        self.last_error = ""
+        self.write_status("working")
         try:
             local_job = self.run_local(task)
             job = self.wait_local(local_job, task)
             if job.get("status") == "done":
+                self.current_job["stage"] = "上传结果"
+                self.write_status("uploading")
                 self.upload_result(task, job)
             else:
                 self.fail(task, job.get("error") or f"local status {job.get('status')}")
         except Exception as exc:
             self.fail(task, str(exc))
+        finally:
+            finished = self.current_job or {"id": task.get("id"), "kind": task.get("kind"), "stage": "结束"}
+            self.recent_tasks.append(
+                {
+                    "id": finished.get("id"),
+                    "kind": finished.get("kind"),
+                    "stage": finished.get("stage"),
+                    "progress": finished.get("progress", 0),
+                    "status": "failed" if self.last_error else "done",
+                    "error": self.last_error,
+                    "finished_at": time.time(),
+                }
+            )
+            self.recent_tasks = self.recent_tasks[-12:]
+            self.current_job = None
+            self.write_status("idle")
 
     def fail(self, task: dict[str, Any], error: str) -> None:
         self.log(f"failed {task['id']}: {error}")
+        self.last_error = error
+        self.current_job = None
+        self.write_status("error")
         try:
             self.session.post(
                 f"{self.relay}/agent/jobs/{task['id']}/fail",
@@ -295,8 +385,11 @@ class Agent:
         while True:
             try:
                 self.register()
+                self.write_status("idle")
                 break
             except Exception as exc:
+                self.last_error = str(exc)
+                self.write_status("error")
                 self.log(f"register failed: {exc}")
                 if once:
                     return
@@ -319,8 +412,10 @@ class Agent:
                 self.handle(task)
                 if once:
                     return
-            elif once:
-                return
+            else:
+                self.write_status("idle")
+                if once:
+                    return
 
 
 def main() -> None:
@@ -333,12 +428,19 @@ def main() -> None:
     parser.add_argument("--name", default=os.environ.get("RELAY_AGENT_NAME", "本地 GPU"))
     parser.add_argument("--wait", type=int, default=20)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--status-file", default=os.environ.get("RELAY_AGENT_STATUS_FILE", ""))
     args = parser.parse_args()
     if not args.relay or not args.token:
         raise SystemExit("需要 --relay 和 --token（或 RELAY_URL / RELAY_AGENT_TOKEN）")
-    Agent(args.relay, args.token, args.local, args.id, args.local_key, args.name).loop(
-        once=args.once, wait=args.wait
-    )
+    Agent(
+        args.relay,
+        args.token,
+        args.local,
+        args.id,
+        args.local_key,
+        args.name,
+        args.status_file,
+    ).loop(once=args.once, wait=args.wait)
 
 
 if __name__ == "__main__":

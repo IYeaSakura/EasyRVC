@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -23,6 +24,7 @@ from .config import DATA_DIR, ROOT, get_models
 
 CONFIG_PATH = DATA_DIR / "relay_node.json"
 LOG_PATH = DATA_DIR / "relay-agent.log"
+STATUS_PATH = DATA_DIR / "relay-agent-status.json"
 
 
 def _defaults() -> dict[str, Any]:
@@ -34,6 +36,8 @@ def _defaults() -> dict[str, Any]:
         "local_url": os.environ.get("EASYRVC_URL", "http://127.0.0.1:7860").strip(),
         "local_key": os.environ.get("EASYRVC_API_KEY", "").strip(),
         "enabled": False,
+        "node_mode": False,
+        "internal_token": "",
     }
 
 
@@ -60,6 +64,8 @@ class RelayNode:
                     data.update({k: stored[k] for k in data if k in stored})
             except Exception:
                 pass
+        if not data.get("internal_token"):
+            data["internal_token"] = secrets.token_urlsafe(32)
         return data
 
     def _write(self) -> None:
@@ -68,6 +74,27 @@ class RelayNode:
         temporary.write_text(json.dumps(self.config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.path)
 
+    def _agent_status(self) -> dict[str, Any]:
+        data: dict[str, Any] = {}
+        if STATUS_PATH.is_file():
+            try:
+                data = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
+            except Exception:
+                data = {}
+        updated = float(data.get("updated_at") or 0)
+        data["age_s"] = round(time.time() - updated, 1) if updated else None
+        data["stale"] = bool(updated and time.time() - updated > 75)
+        if not data:
+            data = {
+                "state": "starting" if self.running() else "stopped",
+                "current_job": None,
+                "last_error": self.last_error,
+                "queue_depth": 0,
+                "age_s": None,
+                "stale": False,
+            }
+        return data
+
     def public(self) -> dict[str, Any]:
         return {
             "url": self.config["url"],
@@ -75,11 +102,13 @@ class RelayNode:
             "name": self.config["name"],
             "local_url": self.config["local_url"],
             "enabled": bool(self.config["enabled"]),
+            "node_mode": bool(self.config.get("node_mode")),
             "token_set": bool(self.config["token"]),
             "local_key_set": bool(self.config["local_key"]),
             "running": self.running(),
             "pid": self.process.pid if self.process and self.running() else None,
             "last_error": self.last_error,
+            "agent": self._agent_status(),
             "log_tail": self.log_tail(18),
         }
 
@@ -101,6 +130,7 @@ class RelayNode:
                 "local_url": local_url or "http://127.0.0.1:7860",
                 "local_key": local_key or self.config["local_key"],
                 "enabled": bool(payload.get("enabled", self.config["enabled"])),
+                "node_mode": bool(payload.get("node_mode", self.config.get("node_mode"))),
             }
         )
         self._write()
@@ -126,6 +156,8 @@ class RelayNode:
             self.config["name"],
             "--wait",
             "20",
+            "--status-file",
+            str(STATUS_PATH),
         ]
 
     def start(self) -> dict[str, Any]:
@@ -138,10 +170,12 @@ class RelayNode:
         if not _valid_url(self.config["url"]):
             raise ValueError("中转地址格式不正确")
         self.last_error = ""
+        STATUS_PATH.unlink(missing_ok=True)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log = self.log_path.open("ab")
         env = os.environ.copy()
         env["RELAY_AGENT_TOKEN"] = self.config["token"]
+        env["EASYRVC_AGENT_TOKEN"] = self.config.get("internal_token", "")
         if self.config["local_key"]:
             env["EASYRVC_API_KEY"] = self.config["local_key"]
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
@@ -179,6 +213,10 @@ class RelayNode:
         self.process = None
         self.config["enabled"] = False
         self._write()
+        try:
+            STATUS_PATH.unlink(missing_ok=True)
+        except Exception:
+            pass
         return self.public()
 
     def running(self) -> bool:
@@ -223,6 +261,15 @@ class RelayNode:
         if response.status_code >= 400:
             raise RuntimeError(f"Relay 返回 {response.status_code}: {response.text[:200]}")
         return {"ok": True, "latency_ms": elapsed, "models": len(models)}
+
+    def set_node_mode(self, enabled: bool) -> dict[str, Any]:
+        self.config["node_mode"] = bool(enabled)
+        self._write()
+        return self.public()
+
+    def is_agent_token(self, value: str) -> bool:
+        expected = self.config.get("internal_token", "")
+        return bool(expected and value and secrets.compare_digest(str(value), expected))
 
     def shutdown(self) -> None:
         """Stop the child process without changing the saved auto-start flag."""

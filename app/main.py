@@ -174,8 +174,39 @@ def _required_scope(request: Request) -> str:
     return "convert"
 
 
+_NODE_LOCK_PREFIXES = (
+    "/api/realtime/",
+)
+_NODE_LOCK_PATHS = {
+    "/api/convert",
+    "/api/separate",
+    "/api/tts",
+    "/api/models/import",
+    "/api/engine/load",
+    "/api/engine/unload",
+}
+
+
+def _node_locked(request: Request) -> bool:
+    if _relay_node is None or not _relay_node.config.get("node_mode"):
+        return False
+    path = request.url.path
+    if path in ("/api/relay/mode", "/api/relay/config", "/api/relay/status"):
+        return False
+    if not (path in _NODE_LOCK_PATHS or path.startswith(_NODE_LOCK_PREFIXES)):
+        if path.startswith("/api/jobs/") and request.method == "POST":
+            return not _relay_node.is_agent_token(request.headers.get("x-easyrvc-agent-token", ""))
+        return False
+    return not _relay_node.is_agent_token(request.headers.get("x-easyrvc-agent-token", ""))
+
+
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
+    if _node_locked(request):
+        return JSONResponse(
+            status_code=423,
+            content={"detail": "算力节点模式已锁定，请退出节点模式后再手动操作"},
+        )
     if _auth is None or not _auth.enabled:
         return await call_next(request)
     path = request.url.path
@@ -577,6 +608,12 @@ def start_relay_agent():
 @app.post("/api/relay/stop")
 def stop_relay_agent():
     return {"ok": True, "relay": relay_node().stop()}
+
+
+@app.post("/api/relay/mode")
+def set_relay_node_mode(payload: dict[str, Any]):
+    enabled = bool(payload.get("enabled", False))
+    return {"ok": True, "relay": relay_node().set_node_mode(enabled)}
 
 
 @app.post("/api/relay/test")

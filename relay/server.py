@@ -10,10 +10,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from .config import (
     AGENT_TOKEN,
@@ -399,9 +398,9 @@ def agent_poll(request: Request, wait: int = 20):
             task = public_job(job)
             task["kind"] = job["kind"]
             task["input_url"] = f"/agent/jobs/{job['id']}/input" if job.get("input_path") else ""
-            return {"job": task}
+            return {"job": task, "queued": store().stats().get("queued", 0)}
         if time.monotonic() >= deadline:
-            return {"job": None}
+            return {"job": None, "queued": store().stats().get("queued", 0)}
         time.sleep(0.8)
 
 

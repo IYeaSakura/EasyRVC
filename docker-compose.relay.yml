@@ -1,0 +1,20 @@
+services:
+  relay:
+    build:
+      context: .
+      dockerfile: Dockerfile.relay
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Generate with: python scripts/relay_keys.py
+      RELAY_API_KEYS: "relay_replace_me"
+      RELAY_AGENT_TOKEN: "agent_replace_me"
+      RELAY_PUBLIC_URL: "https://relay.example.com"
+      RELAY_DATA: "/data"
+      RELAY_MAX_UPLOAD_MB: "80"
+    volumes:
+      - relay-data:/data
+
+volumes:
+  relay-data:
