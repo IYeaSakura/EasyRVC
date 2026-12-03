@@ -121,6 +121,7 @@ class RelayNode:
             raise ValueError("本地地址必须是 http(s)://域名或IP:端口")
         token = str(payload.get("token", "") or "").strip()
         local_key = str(payload.get("local_key", "") or "").strip()
+        previous = dict(self.config)
         self.config.update(
             {
                 "url": url,
@@ -133,14 +134,34 @@ class RelayNode:
                 "node_mode": bool(payload.get("node_mode", self.config.get("node_mode"))),
             }
         )
-        self._write()
-        if self.config["enabled"]:
-            self.start()
-        else:
-            self.stop()
+        try:
+            self._write()
+            if self.config["enabled"]:
+                self.start()
+            else:
+                self.stop()
+        except Exception:
+            self.config = previous
+            self._write()
+            raise
         return self.public()
 
     # ------------------------------------------------------------- process
+    def _probe_local(self) -> None:
+        url = self.config["local_url"].rstrip("/") + "/api/health"
+        headers = {}
+        if self.config.get("local_key"):
+            headers["Authorization"] = f"Bearer {self.config['local_key']}"
+        try:
+            response = requests.get(url, headers=headers, timeout=5)
+            if response.status_code >= 400:
+                raise RuntimeError(f"HTTP {response.status_code}")
+        except Exception as exc:
+            raise ValueError(
+                f"本地 EasyRVC 不可达：{self.config['local_url']}（{exc}）。"
+                "请检查端口，或点设置页的“使用当前地址”。"
+            ) from exc
+
     def _command(self) -> list[str]:
         return [
             sys.executable,
@@ -160,7 +181,7 @@ class RelayNode:
             str(STATUS_PATH),
         ]
 
-    def start(self) -> dict[str, Any]:
+    def start(self, probe: bool = True) -> dict[str, Any]:
         if self.running():
             return self.public()
         if not self.config["url"]:
@@ -169,9 +190,12 @@ class RelayNode:
             raise ValueError("请先填写 Agent Token")
         if not _valid_url(self.config["url"]):
             raise ValueError("中转地址格式不正确")
+        if probe:
+            self._probe_local()
         self.last_error = ""
         STATUS_PATH.unlink(missing_ok=True)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.log_path.write_text("", encoding="utf-8")
         log = self.log_path.open("ab")
         env = os.environ.copy()
         env["RELAY_AGENT_TOKEN"] = self.config["token"]
@@ -236,6 +260,7 @@ class RelayNode:
             raise ValueError("请先填写合法的中转地址")
         if not self.config["token"]:
             raise ValueError("请先填写 Agent Token")
+        self._probe_local()
         models = []
         for model in get_models(refresh=False).values():
             if model.ready:

@@ -107,7 +107,7 @@ async def lifespan(app: FastAPI):
     _relay_node = RelayNode()
     try:
         if _relay_node.config.get("enabled"):
-            _relay_node.start()
+            _relay_node.start(probe=False)
     except Exception as exc:
         _relay_node.last_error = f"自动启动失败：{exc}"
     if _auth.enabled and not ADMIN_PASSWORD:

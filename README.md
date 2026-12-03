@@ -549,15 +549,15 @@ docker run -d --name easyrvc-relay \
 | **Agent Token** | `agent_xxx` | Relay 的 `RELAY_AGENT_TOKEN` |
 | **Agent ID** | `local-gpu` | 多台算力节点时保证唯一 |
 | **显示名称** | `本地 3060` | Relay 状态里显示 |
-| **本地 EasyRVC 地址** | `http://127.0.0.1:7860` | 本地服务端口 |
+| **本地 EasyRVC 地址** | `http://127.0.0.1:7860` | 本地服务端口；可点“使用当前页面地址” |
 | **本地 API Key** | `ezrvc_xxx` | 仅当本地也开启 `EASYRVC_PUBLIC=1` 时填写 |
 | **保存后自动启动 Agent** | 勾选 | 下次启动 EasyRVC 自动轮询 |
 | **算力节点模式** | 勾选 | 锁定本地手动操作，只显示节点状态 / 当前任务 / 进度 / 最近任务 |
 
 按钮：
 
-- **保存**：写入 `data/relay_node.json`；勾选自动启动会立即启动 Agent；
-- **测试连接**：先保存，再向 Relay 注册一次，显示延迟和上报模型数；
+- **保存**：写入 `data/relay_node.json`；勾选自动启动会立即检查本地 `/api/health` 并启动 Agent；
+- **测试连接**：先保存，再检查本地 `/api/health` 并向 Relay 注册一次，显示延迟和上报模型数；
 - **启动 / 停止**：手动控制本地 Agent 子进程；
 - 下方显示 Agent 日志末尾和错误信息。
 

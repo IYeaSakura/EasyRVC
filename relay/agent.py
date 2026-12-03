@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -117,6 +118,7 @@ class Agent:
         )
         response.raise_for_status()
         self.models_count = len(payload["models"])
+        self.last_error = ""
         self.write_status("idle")
         self.log(f"registered {self.agent_id} with {self.models_count} models")
 
@@ -419,6 +421,11 @@ class Agent:
 
 
 def main() -> None:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     parser = argparse.ArgumentParser(description="EasyRVC relay agent")
     parser.add_argument("--relay", default=os.environ.get("RELAY_URL", ""))
     parser.add_argument("--token", default=os.environ.get("RELAY_AGENT_TOKEN", ""))

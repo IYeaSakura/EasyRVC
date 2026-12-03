@@ -58,7 +58,7 @@
     <main class="node-shell">
       <div class="node-heading"><div><div class="node-kicker">LOCAL COMPUTE / RELAY WORKER</div><h1>算力节点</h1><p>本地只负责接收远端任务、执行转换并回传结果。</p></div><div class="node-state" id="nodeState">检测中</div></div>
       <div class="node-grid">
-        <section class="node-card node-connection"><div class="node-card-head">连接</div><div class="node-lines"><div><span>Relay</span><strong id="nodeRelayUrl">未配置</strong></div><div><span>Agent</span><strong id="nodeAgentId">—</strong></div><div><span>PID</span><strong id="nodePid">—</strong></div><div><span>心跳</span><strong id="nodeHeartbeat">—</strong></div></div></section>
+        <section class="node-card node-connection"><div class="node-card-head">连接</div><div class="node-lines"><div><span>Relay</span><strong id="nodeRelayUrl">未配置</strong></div><div><span>本地</span><strong id="nodeLocalUrl">—</strong></div><div><span>Agent</span><strong id="nodeAgentId">—</strong></div><div><span>PID</span><strong id="nodePid">—</strong></div><div><span>心跳</span><strong id="nodeHeartbeat">—</strong></div></div></section>
         <section class="node-card node-quick"><div class="node-card-head">队列 / 模型</div><div class="node-big-row"><div><span>等待任务</span><strong id="nodeQueue">0</strong></div><div><span>可用模型</span><strong id="nodeModels">0</strong></div><div><span>状态</span><strong id="nodeWorkerState">—</strong></div></div></section>
         <section class="node-card node-current"><div class="node-card-head">当前远端任务</div><div id="nodeCurrentEmpty" class="node-empty">空闲，等待 Relay 派发任务。</div><div id="nodeCurrent" hidden><div class="node-task-line"><span id="nodeTaskKind">—</span><code id="nodeTaskId">—</code><span id="nodeTaskStage">—</span></div><div class="node-task-meta" id="nodeTaskMeta"></div><div class="node-progress"><div id="nodeTaskFill"></div></div><div class="node-task-pct" id="nodeTaskPercent">0%</div><pre class="node-task-log" id="nodeTaskLogs">等待任务日志…</pre></div></section>
         <section class="node-card node-recent"><div class="node-card-head">最近任务</div><div id="nodeRecent" class="node-recent-list"><div class="node-empty">暂无任务</div></div></section>
@@ -341,7 +341,7 @@
             <div class="mini-field"><label for="relayToken">Agent Token</label><input id="relayToken" type="password" autocomplete="new-password" placeholder="留空保留已保存的 Token" /></div>
             <div class="mini-field"><label for="relayAgentId">Agent ID</label><input id="relayAgentId" placeholder="local-gpu" /></div>
             <div class="mini-field"><label for="relayName">显示名称</label><input id="relayName" placeholder="本地 GPU" /></div>
-            <div class="mini-field"><label for="relayLocalUrl">本地 EasyRVC 地址</label><input id="relayLocalUrl" placeholder="http://127.0.0.1:7860" /></div>
+            <div class="mini-field"><label for="relayLocalUrl">本地 EasyRVC 地址</label><input id="relayLocalUrl" placeholder="http://127.0.0.1:7860" /><button class="text-btn" id="relayUseCurrent" type="button">使用当前页面地址</button></div>
             <div class="mini-field"><label for="relayLocalKey">本地 API Key（可选）</label><input id="relayLocalKey" type="password" autocomplete="new-password" placeholder="本地也开公网模式时填写" /></div>
           </div>
           <label class="check-line"><input type="checkbox" id="relayEnabled" /> 保存后自动启动 Agent</label>

@@ -513,7 +513,7 @@
       $("#relayUrl").value = data.url || "";
       $("#relayAgentId").value = data.agent_id || "local-gpu";
       $("#relayName").value = data.name || "本地 GPU";
-      $("#relayLocalUrl").value = data.local_url || "http://127.0.0.1:7860";
+      $("#relayLocalUrl").value = data.local_url || location.origin;
       $("#relayToken").value = "";
       $("#relayLocalKey").value = "";
       $("#relayToken").placeholder = data.token_set ? "已设置，留空保持不变" : "Agent Token";
@@ -566,7 +566,7 @@
     try {
       await saveRelay(true);
       const result = await api("/api/relay/test", { method: "POST" });
-      $("#relayMessage").textContent = `连接成功 · ${result.test.latency_ms} ms · 上报 ${result.test.models} 个模型`;
+      $("#relayMessage").textContent = `连接成功 · Relay ${result.test.latency_ms} ms · 本地 /api/health 正常 · 上报 ${result.test.models} 个模型`;
       $("#relayMessage").className = "relay-message is-good";
       renderRelay(result.relay);
       toast("Relay 连接正常", "success");
@@ -613,6 +613,7 @@
     $("#nodeState").textContent = label;
     $("#nodeState").className = `node-state ${cls}`;
     $("#nodeRelayUrl").textContent = data.url || "未配置 Relay";
+    $("#nodeLocalUrl").textContent = data.local_url || "—";
     $("#nodeAgentId").textContent = data.agent_id || "—";
     $("#nodePid").textContent = data.pid || "—";
     $("#nodeQueue").textContent = String(agent.queue_depth ?? 0);
@@ -621,7 +622,10 @@
     const age = Number(agent.age_s ?? -1);
     $("#nodeHeartbeat").textContent = age >= 0 ? `${Math.round(age)}s 前` : "等待";
     $("#nodeLog").textContent = data.log_tail || "暂无 Agent 日志";
-    $("#nodeLastError").textContent = agent.last_error || data.last_error || "";
+    const lastError = agent.last_error || data.last_error || "";
+    $("#nodeLastError").textContent = /10061|Max retries|Connection refused|Failed to establish/i.test(lastError)
+      ? `本地 EasyRVC 不可达（${data.local_url || "未填写"}）。请检查端口，或点设置页“使用当前页面地址”。`
+      : lastError;
     if (!current) {
       $("#nodeCurrent").hidden = true;
       $("#nodeCurrentEmpty").hidden = false;
@@ -666,6 +670,10 @@
   }
 
   function bindRelay() {
+    $("#relayUseCurrent")?.addEventListener("click", () => {
+      $("#relayLocalUrl").value = location.origin;
+      toast(`本地地址设为 ${location.origin}`);
+    });
     $("#relaySave")?.addEventListener("click", async () => {
       try { await saveRelay(); } catch (error) { toast(error.message, "error"); }
     });
