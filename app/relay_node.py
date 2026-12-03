@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 import requests
 
 from .config import DATA_DIR, ROOT, get_models
+from .logging_setup import LOGGER
 
 CONFIG_PATH = DATA_DIR / "relay_node.json"
 LOG_PATH = DATA_DIR / "relay-agent.log"
@@ -147,6 +148,37 @@ class RelayNode:
         return self.public()
 
     # ------------------------------------------------------------- process
+    def _stop_orphan_agents(self) -> None:
+        """Kill old relay.agent processes with the same agent id.
+
+        This prevents an old agent (for example one started before node-mode
+        token support) from claiming tasks and receiving 423 Locked responses.
+        """
+        try:
+            import psutil
+        except Exception:
+            return
+        current = self.process.pid if self.process is not None and self.process.poll() is None else None
+        for proc in psutil.process_iter(["pid", "cmdline"]):
+            try:
+                command = " ".join(proc.info.get("cmdline") or [])
+                if "relay.agent" not in command:
+                    continue
+                if self.config.get("agent_id") and self.config["agent_id"] not in command:
+                    continue
+                if current and proc.pid == current:
+                    continue
+                LOGGER.info("stopping orphan relay agent pid=%s", proc.pid)
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except psutil.TimeoutExpired:
+                    proc.kill()
+            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.TimeoutExpired):
+                continue
+            except Exception:
+                continue
+
     def _probe_local(self) -> None:
         url = self.config["local_url"].rstrip("/") + "/api/health"
         headers = {}
@@ -190,6 +222,7 @@ class RelayNode:
             raise ValueError("请先填写 Agent Token")
         if not _valid_url(self.config["url"]):
             raise ValueError("中转地址格式不正确")
+        self._stop_orphan_agents()
         if probe:
             self._probe_local()
         self.last_error = ""

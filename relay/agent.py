@@ -160,6 +160,16 @@ class Agent:
         return payload.get("job")
 
     # ----------------------------------------------------------------- local
+    def check_local(self, response) -> None:
+        if response.status_code == 423:
+            detail = (response.text or "")[:300]
+            raise RuntimeError(
+                "本地节点模式拒绝 Agent（HTTP 423）：内部令牌未生效，"
+                "请重启 EasyRVC 后再启动 Agent。"
+                f" {detail}"
+            )
+        response.raise_for_status()
+
     def run_local(self, task: dict[str, Any]) -> dict[str, Any]:
         params = task.get("params") or {}
         kind = task.get("kind")
@@ -184,7 +194,7 @@ class Agent:
                         headers=self.local_headers,
                         timeout=120,
                     )
-                response.raise_for_status()
+                self.check_local(response)
                 return response.json()["job"]
             finally:
                 input_path.unlink(missing_ok=True)
@@ -202,7 +212,7 @@ class Agent:
                 headers=self.local_headers,
                 timeout=180,
             )
-            response.raise_for_status()
+            self.check_local(response)
             return response.json()["job"]
 
         input_path = self.download_input(task)
@@ -224,7 +234,7 @@ class Agent:
                     headers=self.local_headers,
                     timeout=120,
                 )
-            response.raise_for_status()
+            self.check_local(response)
             return response.json()["job"]
         finally:
             input_path.unlink(missing_ok=True)
