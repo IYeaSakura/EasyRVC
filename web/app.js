@@ -112,6 +112,7 @@
     $$(".tab").forEach((tab) => tab.classList.toggle("is-active", tab.dataset.tab === name));
     $$(".tab-panel").forEach((panel) => panel.classList.toggle("is-active", panel.id === `tab-${name}`));
     if (name === "research") loadResearch();
+    if (name === "about") loadRelay(true);
     if (name === "tts") loadTtsVoices();
     if (history.replaceState) history.replaceState(null, "", `#${name}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -417,6 +418,112 @@
         toast("复制失败，请手动选择", "error");
       }
     });
+  }
+
+  /* ------------------------------------------------------------- relay node */
+  let relayPoll = null;
+
+  async function loadRelay(force = false) {
+    try {
+      const data = await api("/api/relay/status");
+      state.relay = data;
+      renderRelay(data, force);
+    } catch (error) {
+      const message = $("#relayMessage");
+      if (message) { message.textContent = error.message; message.className = "relay-message is-bad"; }
+    }
+  }
+
+  function renderRelay(data, force = false) {
+    if (!data) return;
+    if (force) {
+      $("#relayUrl").value = data.url || "";
+      $("#relayAgentId").value = data.agent_id || "local-gpu";
+      $("#relayName").value = data.name || "本地 GPU";
+      $("#relayLocalUrl").value = data.local_url || "http://127.0.0.1:7860";
+      $("#relayToken").value = "";
+      $("#relayLocalKey").value = "";
+      $("#relayToken").placeholder = data.token_set ? "已设置，留空保持不变" : "Agent Token";
+      $("#relayLocalKey").placeholder = data.local_key_set ? "已设置，留空保持不变" : "本地也开公网模式时填写";
+      $("#relayEnabled").checked = Boolean(data.enabled);
+    }
+    const stateLabel = data.running ? "RUNNING" : data.enabled ? "READY / STOPPED" : "未配置";
+    $("#relayState").textContent = stateLabel;
+    $("#relayState").className = `panel-note ${data.running ? "is-good" : ""}`;
+    $("#relayStart").disabled = Boolean(data.running);
+    $("#relayStop").disabled = !data.running;
+    if (data.last_error) {
+      $("#relayMessage").textContent = data.last_error;
+      $("#relayMessage").className = "relay-message is-bad";
+    } else if (!data.running) {
+      $("#relayMessage").textContent = data.url ? "Agent 未运行" : "填写 Relay 地址和 Token 后启动";
+      $("#relayMessage").className = "relay-message";
+    }
+    $("#relayLog").textContent = data.log_tail || "暂无 Agent 日志";
+  }
+
+  async function saveRelay(silent = false) {
+    const payload = {
+      url: $("#relayUrl").value.trim(),
+      token: $("#relayToken").value.trim(),
+      agent_id: $("#relayAgentId").value.trim(),
+      name: $("#relayName").value.trim(),
+      local_url: $("#relayLocalUrl").value.trim(),
+      local_key: $("#relayLocalKey").value.trim(),
+      enabled: $("#relayEnabled").checked,
+    };
+    const data = await api("/api/relay/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    state.relay = data.relay;
+    renderRelay(data.relay, true);
+    if (!silent) toast("中转配置已保存", "success");
+    return data.relay;
+  }
+
+  async function testRelay() {
+    try {
+      await saveRelay(true);
+      const result = await api("/api/relay/test", { method: "POST" });
+      $("#relayMessage").textContent = `连接成功 · ${result.test.latency_ms} ms · 上报 ${result.test.models} 个模型`;
+      $("#relayMessage").className = "relay-message is-good";
+      renderRelay(result.relay);
+      toast("Relay 连接正常", "success");
+    } catch (error) {
+      $("#relayMessage").textContent = error.message;
+      $("#relayMessage").className = "relay-message is-bad";
+      toast(error.message, "error");
+    }
+  }
+
+  function bindRelay() {
+    $("#relaySave")?.addEventListener("click", async () => {
+      try { await saveRelay(); } catch (error) { toast(error.message, "error"); }
+    });
+    $("#relayTest")?.addEventListener("click", testRelay);
+    $("#relayStart")?.addEventListener("click", async () => {
+      try {
+        $("#relayEnabled").checked = true;
+        await saveRelay(true);
+        const data = await api("/api/relay/start", { method: "POST" });
+        renderRelay(data.relay, true);
+        toast("Agent 已启动", "success");
+      } catch (error) { toast(error.message, "error"); }
+    });
+    $("#relayStop")?.addEventListener("click", async () => {
+      try {
+        const data = await api("/api/relay/stop", { method: "POST" });
+        $("#relayEnabled").checked = false;
+        renderRelay(data.relay, true);
+        toast("Agent 已停止");
+      } catch (error) { toast(error.message, "error"); }
+    });
+    if (relayPoll) clearInterval(relayPoll);
+    relayPoll = setInterval(() => {
+      if (document.querySelector('#tab-about.is-active')) loadRelay(false);
+    }, 8000);
   }
 
   /* ------------------------------------------------------------- preferences */
@@ -1741,6 +1848,7 @@
     bindTabs();
     bindTheme();
     bindAuth();
+    bindRelay();
     bindControls();
     bindSeparation();
     bindFileInput();
@@ -1760,6 +1868,7 @@
       $("#tabCount").textContent = String(stats.total || 0);
     } catch { /* ignore */ }
     loadRecentSidebar();
+    loadRelay(true);
     setInterval(() => {
       if (document.querySelector('#tab-research.is-active')) loadStats();
     }, 30000);

@@ -311,6 +311,30 @@
         <div class="about-meta"><span>作者：IYeaSakura</span><span>应用代码：MIT</span><span>模型授权见下方说明</span></div>
       </section>
 
+      <section class="panel relay-panel" id="relayPanel">
+        <div class="panel-head"><div>中转节点</div><span class="panel-note" id="relayState">未配置</span></div>
+        <div class="settings-body">
+          <p class="muted">本地算力节点主动连接公网 Relay，不需要开放入站端口。地址支持域名或 IP:端口。</p>
+          <div class="relay-form">
+            <div class="mini-field field-wide"><label for="relayUrl">Relay 地址</label><input id="relayUrl" placeholder="https://relay.example.com 或 http://1.2.3.4:8080" /></div>
+            <div class="mini-field"><label for="relayToken">Agent Token</label><input id="relayToken" type="password" autocomplete="new-password" placeholder="留空保留已保存的 Token" /></div>
+            <div class="mini-field"><label for="relayAgentId">Agent ID</label><input id="relayAgentId" placeholder="local-gpu" /></div>
+            <div class="mini-field"><label for="relayName">显示名称</label><input id="relayName" placeholder="本地 GPU" /></div>
+            <div class="mini-field"><label for="relayLocalUrl">本地 EasyRVC 地址</label><input id="relayLocalUrl" placeholder="http://127.0.0.1:7860" /></div>
+            <div class="mini-field"><label for="relayLocalKey">本地 API Key（可选）</label><input id="relayLocalKey" type="password" autocomplete="new-password" placeholder="本地也开公网模式时填写" /></div>
+          </div>
+          <label class="check-line"><input type="checkbox" id="relayEnabled" /> 保存后自动启动 Agent</label>
+          <div class="relay-actions">
+            <button class="ghost-btn" id="relaySave">保存</button>
+            <button class="ghost-btn" id="relayTest">测试连接</button>
+            <button class="ghost-btn" id="relayStart">启动</button>
+            <button class="ghost-btn" id="relayStop">停止</button>
+          </div>
+          <div class="relay-message" id="relayMessage"></div>
+          <pre class="relay-log" id="relayLog"></pre>
+        </div>
+      </section>
+
       <section class="panel">
         <div class="panel-head"><div>模型库</div><span class="panel-note">LOCAL VOICES</span></div>
         <div class="model-library" id="modelLibrary"></div>

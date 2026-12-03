@@ -290,7 +290,17 @@ class Agent:
             pass
 
     def loop(self, once: bool = False, wait: int = 20) -> None:
-        self.register()
+        # The app may start the agent while its own HTTP server is still
+        # booting; retry registration instead of exiting immediately.
+        while True:
+            try:
+                self.register()
+                break
+            except Exception as exc:
+                self.log(f"register failed: {exc}")
+                if once:
+                    return
+                time.sleep(3)
         last_heartbeat = 0.0
         while True:
             if time.time() - last_heartbeat > 30:

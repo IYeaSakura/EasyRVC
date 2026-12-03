@@ -297,3 +297,46 @@ input[type="range"]::-moz-range-thumb { background: var(--panel); border-color: 
 
 code { background: var(--code-bg); color: var(--code-text); }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); color: var(--text); }
+
+
+/* relay compute-node settings */
+.relay-panel { margin-bottom: 14px; }
+.relay-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.relay-form .field-wide { grid-column: 1 / -1; }
+.relay-form input {
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--input);
+  color: var(--text);
+  font-size: 11px;
+  outline: none;
+}
+.relay-form input:focus { border-color: var(--accent); }
+.check-line { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10.5px; }
+.check-line input { accent-color: var(--accent); }
+.relay-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.relay-message { min-height: 18px; color: var(--faint); font-family: var(--mono); font-size: 9px; }
+.relay-message.is-bad { color: var(--red); }
+.relay-message.is-good { color: var(--green); }
+.relay-log {
+  max-height: 150px;
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--console-bg);
+  border-radius: 4px;
+  background: var(--console-bg);
+  color: var(--console-text);
+  font-family: var(--mono);
+  font-size: 8px;
+  line-height: 1.65;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+@media (max-width: 760px) {
+  .relay-form { grid-template-columns: 1fr; }
+  .relay-form .field-wide { grid-column: auto; }
+}
+
+.panel-note.is-good { color: var(--green); }

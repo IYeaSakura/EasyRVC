@@ -1,62 +1,116 @@
 # EasyRVC
 
-**大肥鱼声音实验室** · 一个带 WebUI 的本地 RVC 声音工具，PyTorch + FastAPI 驱动。
+**本地 RVC 声音工作台**：声音转换、人声分离、TTS，以及可选的公网 API 与中转节点。
 
-> GitHub 主仓库：<https://github.com/IYeaSakura/EasyRVC>
+> GitHub：<https://github.com/IYeaSakura/EasyRVC>
 >
 > Gitee 镜像：<https://gitee.com/IYeaSakura/ez-rvc>
 >
 > 作者主页：<https://sakurain.net>
 
-上传人声、整首歌，或者直接打字 / 对着麦克风说话，把声音变成 **大肥鱼（FeiyuVoice-RVC v2）**。所有推理在本机完成；每次任务都会记录耗时、RTF、F0/推理拆分、峰值显存等数据，适合做性能对比和实验记录。
+![EasyRVC 浅色界面](docs/ui.png)
 
-![EasyRVC WebUI](docs/ui.png)
+深色主题可随时切换，偏好保存在浏览器里：
 
-浅色 / 深色主题可随时切换，并记忆在本机：
+![EasyRVC 深色界面](docs/ui-dark.png)
 
-![EasyRVC dark theme](docs/ui-dark.png)
+## 目录
 
-## 四种模式
+- [能力](#能力)
+- [两种远程方案](#两种远程方案)
+- [本地安装](#本地安装)
+- [模型下载](#模型下载)
+- [本地使用](#本地使用)
+- [方案 A：公网 EasyRVC 直接调用](#方案-a公网-easyrvc-直接调用)
+- [方案 B：本地算力节点 + 公网 Relay](#方案-b本地算力节点--公网-relay)
+- [算力节点设置页](#算力节点设置页)
+- [Relay 对外 API](#relay-对外-api)
+- [本地 API](#本地-api)
+- [日志与研究数据](#日志与研究数据)
+- [配置项速查](#配置项速查)
+- [安全清单](#安全清单)
+- [常见问题](#常见问题)
+- [目录结构](#目录结构)
+- [模型与授权](#模型与授权)
 
-| 模式 | 输入 | 处理链路 |
+## 能力
+
+| 模式 | 输入 | 处理 |
 |---|---|---|
-| **转换台 · 纯人声** | 干声 WAV/MP3/FLAC/OGG | RVC → WAV |
-| **转换台 · 歌曲** | 带 BGM 的整首歌 | Demucs 分离人声/伴奏 → 逐段 RVC → 混回伴奏 → 立体声 WAV |
-| **人声分离** | 歌曲 | Demucs → 人声 WAV + 伴奏 WAV（不做 RVC） |
-| **TTS 文转声** | 文本 | Edge TTS / Windows SAPI 生成基础人声 → RVC → 大肥鱼语音 |
+| **声音转换 · 纯人声** | 干声 | RVC → WAV |
+| **声音转换 · 歌曲** | 带 BGM 的歌 | Demucs 分离 → 逐段 RVC → 混回伴奏 |
+| **人声分离** | 歌曲 | 只输出人声 WAV + 伴奏 WAV，不加载 RVC |
+| **TTS** | 文本 | Edge TTS / Windows SAPI → RVC 音色转换 |
 
-GPU / CPU 在转换台和 TTS 里都可以切换；6GB 显存建议把 F0 提取放在 CPU。
+其他能力：
 
-## 核心能力
+- GPU / CPU 切换，F0 可单独放 CPU；
+- 长音频默认 **60 秒分段并合并**，也可同时输出分段；
+- 每个模型有推荐参数，手动调整后按模型记忆；
+- A/B 试听、WAV/MP3、分段下载；
+- 任务耗时、RTF、F0/推理拆分、峰值显存、结构化日志；
+- 浅色 / 深色主题；
+- 公网登录、API 密钥；
+- 公网 Relay + 本地主动轮询，不需要给本地开入站端口。
 
-- **歌曲保留 BGM**：Demucs `htdemucs` 分离 vocals / no_vocals，只转换人声，再按原时间轴混回伴奏，输出 44.1 kHz 立体声。
-- **长音频分段**：30 / 60 / 90 / 120 秒一段，优先在低能量处切开；可合并成一首，也可以同时输出每段结果。
-- **人声分离**：只提取人声和伴奏，适合先拿干声或伴奏。
-- **TTS 文转声**：优先 Edge TTS（自然停顿），失败自动回退 Windows SAPI（完全离线）；随后用 RVC 转成肥鱼音色。
-- **GPU / CPU 切换**：任务级选择设备；模型加载耗时单独记录。
-- **F0 设备可选**：6GB 显存默认 RMVPE 在 CPU，声码器在 GPU，实测峰值约 1.0 GB。
-- **研究级记录**：RTF、Speed×、分离耗时、F0、推理、混音、模型加载、峰值显存、CPU 占用、分段数；每个任务还有结构化运行日志。
-- **A/B 试听 / 分段下载 / CSV 导出 / 历史筛选**。
-- **零前端构建**：原生 HTML/CSS/JS，无 CDN、无 Node 依赖。
+> 实时变声器已从 UI 移除，代码保留为 `TODO(realtime)` 实验代码。默认 `/api/realtime/*` 返回 501，除非设置 `EASYRVC_ENABLE_REALTIME=1`。
 
-## 快速开始
+## 两种远程方案
 
-### 1. 环境
+```text
+方案 A：公网直接部署
 
-推荐 Python 3.12 + PyTorch 2.7–2.11。
+  API 客户端 / 浏览器
+          │ HTTPS + 登录 / API Key
+          ▼
+  公网 EasyRVC（GPU 机器）
+  登录页 + /api + 模型 + 音频设备
+
+
+方案 B：本地算力节点 + 公网 Relay（推荐）
+
+  API 客户端
+      │ HTTPS + Relay API Key
+      ▼
+  公网 Relay（轻量，无模型）
+      ▲
+      │ 本地 Agent 主动 HTTPS 长轮询（出站）
+      │
+  本地 EasyRVC（GPU 机器，127.0.0.1）
+
+  本地无需开放任何入站端口。
+```
+
+| 对比 | A 公网 EasyRVC | B 本地 + Relay |
+|---|---|---|
+| 显卡/模型位置 | 公网机器 | 本地 |
+| 公网暴露 | 完整 EasyRVC | 轻量 Relay |
+| 本地入站端口 | 需要 | 不需要 |
+| 登录/密钥 | 内置登录 + 密钥 | Relay API Key |
+| 适合 | 云 GPU 服务器 | 家里/公司 GPU |
+
+---
+
+## 本地安装
+
+### 环境
+
+- Python 3.12
+- PyTorch 2.7–2.11
+- Windows 10/11 或 Linux
+- GPU 可选；CPU 也能跑，但慢
 
 ```powershell
-# 在项目根目录
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 先装与驱动匹配的 PyTorch（示例：CUDA 12.8）
+# 根据驱动选择 CUDA 版本；下面以 CUDA 12.8 为例
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 
 pip install -r requirements.txt
 ```
 
-如果本机已有可用 PyTorch 环境（例如 conda `net_sakurain`）：
+如果已有可用的 PyTorch 环境：
 
 ```powershell
 C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-packages .venv
@@ -69,65 +123,7 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 .\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
-### 2. 下载模型
-
-```powershell
-.\.venv\Scripts\python.exe scripts\download_models.py --all
-.\.venv\Scripts\python.exe scripts\download_models.py --check
-```
-
-| 文件 | 用途 | 大小 |
-|---|---|---:|
-| `models/feiyu/FeiyuVoice-RVC-v2.pth` | 大肥鱼 RVC v2 权重 | 52.6 MB |
-| `models/feiyu/FeiyuVoice-RVC-v1.index` | 匹配的 FAISS 索引 | 30.5 MB |
-| `assets/base/contentvec/pytorch_model.bin` | ContentVec（Transformers fp16，ModelScope） | 180.4 MB |
-| `assets/base/predictors/rmvpe.pt` | RMVPE 音高模型 | 172.8 MB |
-| `.cache/torch/hub/checkpoints/955717e8-8726e21a.th` | Demucs htdemucs 分离权重 | 80.2 MB |
-
-`--model` / `--base` / `--separator` 可以只下载其中一部分。ContentVec 默认从 ModelScope 拉取，比 HuggingFace 378 MB 原版更小、更稳定；如果仍失败，可用 `scripts/convert_contentvec.py` 转换 190 MB 的 fairseq `hubert_base.pt`。
-
-### 额外二次元女声模型（可选）
-
-```powershell
-.\.venv\Scripts\python.exe scripts\download_anime_models.py --list
-.\.venv\Scripts\python.exe scripts\download_anime_models.py --all
-```
-
-从 ModelScope 的 `aihobbyist/RVC_Model_Collection` 精选 7 个 **48 kHz RVC v2** 中文女声：
-
-| ID | 角色 | 来源作品 | 索引 |
-|---|---|---|---|
-| `furina` | 芙宁娜 · Furina | 原神 | 30 MB |
-| `nahida` | 纳西妲 · Nahida | 原神 | 30 MB |
-| `sparkle` | 花火 · Sparkle | 崩坏：星穹铁道 | 100 MB |
-| `elysia` | 爱莉希雅 · Elysia | 崩坏3 | 129 MB |
-| `march7` | 三月七 · March 7th | 崩坏：星穹铁道 | 30 MB |
-| `hutao` | 胡桃 · Hu Tao | 原神 | 30 MB |
-| `yae` | 八重神子 · Yae Miko | 原神 | 30 MB |
-
-这些模型使用 **CC-BY-NC 4.0**，角色/语音版权归米哈游等原权利方，仅限个人非商业二次创作，禁止二次配布。下载后会自动写入 `models/anime/<id>/model.json`，刷新页面即可在转换台、TTS 的模型下拉框中选择。
-
-![EasyRVC model library](docs/models.png)
-
-### 更多“自带参数”的模型
-
-```powershell
-.\.venv\Scripts\python.exe scripts\download_extra_models.py --list
-.\.venv\Scripts\python.exe scripts\download_extra_models.py --all
-```
-
-| ID | 角色 | 来源 | 采样率 | 作者给出的参数 |
-|---|---|---|---:|---|
-| `maobailing` | 猫白灵 · Maobailing | 原创合成声线 | 40 kHz | 索引 0.60 / 保护 0.40 / RMS 0.50 / RMVPE |
-| `shimeng` | 诗萌 · Shimeng | 《透明的她与真实的我》 | 40 kHz | 索引 0.75 / RMVPE |
-| `liangzhirou` | 梁芷柔 · Liang Zhirou | 《候鸟》 | 40 kHz | 索引 0.75 / RMVPE |
-| `yangyang` | 秧秧 · Yangyang | 《鸣潮》 | 40 kHz | 索引 0.75 / RMVPE |
-
-四个模型均已下载并校验。`shimeng` / `liangzhirou` / `yangyang` 使用 Richopera Voice Model License v2.0（个人非商业、禁止二次配布）；`maobailing` 使用 Apache-2.0。
-
-Richopera 模型发布作品时需按模型卡署名：诗萌 `角色cv：可可味`，梁芷柔 `角色cv：酒儿`，秧秧 `角色cv：虫虫`，语音模型均写 `Richopera`。各模型的 `README` / `PARAMS.md` / `LICENSE` 和 `NOTICE.md` 会一并下载到模型目录。
-
-### 3. 启动
+### 启动
 
 ```powershell
 .\scripts\run.ps1 -Open
@@ -135,92 +131,513 @@ Richopera 模型发布作品时需按模型卡署名：诗萌 `角色cv：可可
 .\scripts\run.bat
 ```
 
-打开 <http://127.0.0.1:7860>。API 文档在 <http://127.0.0.1:7860/docs>。
+默认地址：<http://127.0.0.1:7860>
 
-## 使用说明
+---
 
-### 转换台（歌曲 / 纯人声）
+## 模型下载
 
-1. 拖入音频；带 BGM 的歌选 **歌曲 · 保留伴奏**，干声选 **纯人声**。
-2. 选择推理设备与 F0 设备；6GB 显存建议 F0 = CPU。
-3. 长音频可选 **30 / 60 / 90 / 120 秒**分段；输出方式选“合并为一首”或“同时输出分段”。
-4. 参数：
-   - 切换模型时自动应用该模型的 `recommended` 参数；
-   - 手动调整后会按模型分别记住，切回来仍然是你的配置；
-   - 点 **模型推荐** 恢复该模型的起始值，点 **清晰优先** 使用 0.5 / 0.5 / 0.5；
-   - 大肥鱼使用作者清单里的 0.30 / 0.33 / 1.00；二次元 48k 合集没有逐角色官方参数，默认值是起始预设，建议按素材微调。
-5. 开始转换；歌曲模式会先显示“人声分离”，完成后输出立体声 + BGM。
+```powershell
+# 基础模型 + 大肥鱼 + Demucs
+.\.venv\Scripts\python.exe scripts\download_models.py --all
+.\.venv\Scripts\python.exe scripts\download_models.py --check
 
-### 每个模型的参数不一样吗？
+# 7 个 48 kHz 二次元女声（可选）
+.\.venv\Scripts\python.exe scripts\download_anime_models.py --all
 
-是。`index_rate`、`protect`、`rms_mix` 和音高取决于训练集、索引密度、角色音色和输入素材：
+# 自带参数的 40 kHz 模型（可选）
+.\.venv\Scripts\python.exe scripts\download_extra_models.py --all
+```
 
-- `index_rate` 越高越贴目标音色，但过高可能吞字；
-- `protect` 越高越保留清辅音和呼吸，太高会保留过多原声；
-- `rms_mix` 越高越贴固定响度，低一些更保留原始强弱；
-- 男声转女声通常需要 +12 左右的音高，女声转女声一般 0。
+模型权重不提交到 Git；下载后会出现在 `models/`，刷新页面即可在「音色模型」中选择。
 
-EasyRVC 把推荐值和用户覆盖值都放在 `model.json` / 浏览器本地：切换模型自动带出，修改后按模型记忆。TTS 也会读取同一套推荐值。
+---
+
+## 本地使用
+
+### 转换
+
+1. 「声音转换」选择模型、GPU/CPU、F0 设备；
+2. 纯干声选 **纯人声**，整首歌选 **歌曲 · 保留伴奏**；
+3. 长音频默认 **60 秒分段 / 合并为一首**；
+4. 参数默认来自模型的 `recommended`，手动改过会按模型记忆；
+5. 开始转换，完成后在进度区查看日志，在结果区试听/下载。
 
 ### 人声分离
 
-![EasyRVC separation](docs/separation.png)
+![EasyRVC 人声分离](docs/separation.png)
 
-1. 打开 **人声分离** 标签，拖入歌曲；
-2. 选 GPU / CPU，点击“开始分离”；
-3. 完成后分别试听/下载 **人声 WAV** 和 **伴奏 WAV**，不会加载 RVC 模型。
+1. 打开「人声分离」；
+2. 拖入歌曲；
+3. 选择 GPU/CPU；
+4. 完成后分别下载 **人声 WAV** 和 **伴奏 WAV**。
 
-### TTS 文转声
+这一步不会加载 RVC 模型，只运行 Demucs。
 
+### TTS
 
 ![EasyRVC TTS](docs/tts.png)
 
-1. 输入最多 1200 字，选择 TTS 引擎和基础声线。
-2. 选择音色转换设备（GPU/CPU）与 F0 设备。
-3. 点击生成；Edge TTS 需要联网，SAPI 完全离线但机械感更强。
-4. 生成完成后试听 / 下载 WAV 或 MP3。
+边缘 TTS 需要联网；Windows SAPI 完全离线。TTS 生成基础语音后，再走所选模型的 RVC 音色转换。
 
-## 设备与性能建议
+### 主题
 
-RTX 3060 Laptop 6GB 实测：
+右上角太阳/月亮按钮切换浅色/深色；首次跟随系统，之后记住选择。
 
-- 歌曲 266 s，Demucs + 5 段 RVC + 混音：总耗时 **46.3 s**，端到端 RTF **0.174**，峰值显存约 **1.0 GB**。
-- 70 s 歌曲，3 段：总耗时 **12.8 s**，RTF **0.182**；其中分离 7.6 s、混音 0.3 s。
-- 10 s TTS 转声：RVC 约 **1.2 s**，RTF **0.29**。
+---
 
-6GB 省显存建议：
+## 方案 A：公网 EasyRVC 直接调用
 
-- F0 设备 = **CPU**；
-- 先跑 10–30 秒片段确认参数；
-- 关闭浏览器硬件加速、游戏和其他占显存程序；
-- 长歌用 60 s 分段，避免单段激活过大。
+适合把 EasyRVC 部署在云 GPU 机器上，让 API 客户端直接调用。
 
-## 研究数据
+### 1. 启动公网模式
 
-![EasyRVC research dashboard](docs/research.png)
+```powershell
+$env:EASYRVC_PUBLIC="1"
+$env:EASYRVC_ADMIN_PASSWORD="换成一个足够长的随机密码"
+$env:EASYRVC_COOKIE_SECURE="auto"
+.\scripts\run.ps1
+```
 
-每次任务写入 `data/easyrvc.db`，输出保存在 `data/jobs/<id>/`。
+- `EASYRVC_PUBLIC=1` 且缺少管理员密码时，服务会拒绝启动；
+- `EASYRVC_COOKIE_SECURE=auto`：HTTPS 下自动启用 Secure cookie；
+- 建议只监听 `127.0.0.1`，由 Caddy/Nginx 终止 HTTPS。
 
-| 指标 | 含义 |
+### 2. 登录与 API 密钥
+
+浏览器打开首页会显示登录页。登录后：
+
+**关于 → API 密钥 → 生成密钥**
+
+密钥只在生成时显示一次，格式：
+
+```text
+ezrvc_xxxxxxxxxxxxxxxxx
+```
+
+也可以命令行生成：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\create_api_key.py --name my-script --scopes read,convert
+```
+
+权限：
+
+| Scope | 能力 |
 |---|---|
-| `total_s` | 端到端耗时，含分离、分段 RVC、混音（不含模型加载） |
-| `rtf` | `total_s / 音频时长`，越低越快 |
-| `rvc_rtf` | 仅 RVC 推理的 RTF |
-| `separation_s` | Demucs 人声/伴奏分离耗时 |
-| `mix_s` | 人声与伴奏混音耗时 |
-| `f0_s` | 音高提取耗时 |
-| `inference_s` | ContentVec + FAISS + 声码器推理耗时 |
-| `peak_vram_mb` | 单次 run 的 PyTorch 峰值 allocated 显存 |
-| `model_load_s` | 模型加载耗时；缓存命中为 0 |
-| `cpu_percent` | run 结束时的系统 CPU 占用 |
+| `read` | 状态、模型、任务、历史、下载 |
+| `convert` | 转换、TTS、人声分离、取消任务 |
+| `admin` | 管理密钥；自动拥有全部权限 |
 
-CSV：`GET /api/history.csv`，一次 run 一行。
+### 3. 客户端认证
 
-每个任务还保留结构化运行日志（时间、阶段、耗时、消息、级别），可通过 `GET /api/jobs/{id}/logs` 获取，或在 WebUI 的进度区/任务详情里查看；CSV 额外包含 `log_count` 和 `last_log`。
+```http
+Authorization: Bearer ezrvc_xxxxxxxxx
+```
 
-## API
+或：
 
-### 离线转换
+```http
+X-API-Key: ezrvc_xxxxxxxxx
+```
+
+浏览器登录使用 HttpOnly session cookie；脚本/服务建议用 API Key。
+
+### 4. 调用示例
+
+```bash
+export EASYRVC_KEY="ezrvc_xxx"
+
+curl -H "Authorization: Bearer $EASYRVC_KEY" \
+  https://voice.example.com/api/system
+
+curl -H "Authorization: Bearer $EASYRVC_KEY" \
+  -F "file=@song.mp3" \
+  -F "model_id=feiyu" \
+  -F "device=gpu" \
+  -F "keep_accompaniment=true" \
+  https://voice.example.com/api/convert
+```
+
+返回 job 后轮询：
+
+```bash
+curl -H "Authorization: Bearer $EASYRVC_KEY" \
+  https://voice.example.com/api/jobs/JOB_ID
+```
+
+完成后下载：
+
+```bash
+curl -H "Authorization: Bearer $EASYRVC_KEY" \
+  -o result.wav \
+  https://voice.example.com/api/jobs/JOB_ID/audio
+```
+
+### 5. Caddy 反向代理
+
+```caddyfile
+voice.example.com {
+    reverse_proxy 127.0.0.1:7860
+}
+```
+
+Nginx：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name voice.example.com;
+    client_max_body_size 100m;
+
+    location / {
+        proxy_pass http://127.0.0.1:7860;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+```
+
+代理没有传 `X-Forwarded-Proto` 时，显式设置：
+
+```powershell
+$env:EASYRVC_COOKIE_SECURE="1"
+```
+
+### 6. WebUI 的全部 API
+
+公网模式与本地模式路由一致，只是 `/api/*` 外层加了认证：
+
+```text
+POST /api/convert
+POST /api/separate
+POST /api/tts
+GET  /api/jobs/{id}
+GET  /api/jobs/{id}/audio
+GET  /api/jobs/{id}/audio?format=mp3
+GET  /api/jobs/{id}/segments/{index}/audio
+GET  /api/jobs/{id}/stems/{name}
+GET  /api/jobs/{id}/logs
+POST /api/jobs/{id}/cancel
+GET  /api/system
+GET  /api/models
+GET  /api/history
+GET  /api/history.csv
+GET  /api/auth/status
+POST /api/auth/login
+POST /api/auth/logout
+GET  /api/auth/keys
+POST /api/auth/keys
+DELETE /api/auth/keys/{id}
+```
+
+实时变声的 `/api/realtime/*` 默认关闭，见文首说明。
+
+---
+
+## 方案 B：本地算力节点 + 公网 Relay
+
+这是推荐的个人部署方式：公网只暴露一个轻量 Relay，显卡和模型留在本地。
+
+### 1. 公网 Relay 机器
+
+Relay 只需要 Python + FastAPI，不需要 PyTorch、模型或显卡。
+
+```bash
+git clone https://github.com/IYeaSakura/EasyRVC.git
+cd EasyRVC
+
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-relay.txt
+```
+
+生成两把密钥：
+
+```bash
+python scripts/relay_keys.py
+```
+
+输出示例：
+
+```text
+RELAY_API_KEYS=relay_xxx
+RELAY_AGENT_TOKEN=agent_xxx
+```
+
+启动：
+
+```bash
+export RELAY_API_KEYS="relay_xxx"
+export RELAY_AGENT_TOKEN="agent_xxx"
+export RELAY_PUBLIC_URL="https://relay.example.com"
+export RELAY_DATA="./data/relay"
+
+python -m uvicorn relay.server:app --host 0.0.0.0 --port 8080
+```
+
+Windows：
+
+```powershell
+$env:RELAY_API_KEYS="relay_xxx"
+$env:RELAY_AGENT_TOKEN="agent_xxx"
+$env:RELAY_PUBLIC_URL="https://relay.example.com"
+.\scripts\run_relay.ps1
+```
+
+数据目录：
+
+```text
+data/relay/relay.db
+data/relay/jobs/<job-id>/input.*
+data/relay/jobs/<job-id>/output.wav
+data/relay/jobs/<job-id>/output.mp3
+data/relay/jobs/<job-id>/stem-*.wav
+```
+
+### 2. Relay 的 HTTPS
+
+Caddy：
+
+```caddyfile
+relay.example.com {
+    reverse_proxy 127.0.0.1:8080
+    request_body {
+        max_size 100MB
+    }
+}
+```
+
+Nginx：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name relay.example.com;
+    client_max_body_size 100m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+防火墙只开放 `443`；`8080` 只监听本机或内网。
+
+### 3. Linux systemd（Relay）
+
+`/etc/systemd/system/easyrvc-relay.service`：
+
+```ini
+[Unit]
+Description=EasyRVC Relay
+After=network.target
+
+[Service]
+User=easyrvc
+WorkingDirectory=/opt/EasyRVC
+Environment=RELAY_API_KEYS=relay_xxx
+Environment=RELAY_AGENT_TOKEN=agent_xxx
+Environment=RELAY_PUBLIC_URL=https://relay.example.com
+Environment=RELAY_DATA=/opt/EasyRVC/data/relay
+ExecStart=/opt/EasyRVC/.venv/bin/python -m uvicorn relay.server:app --host 127.0.0.1 --port 8080
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now easyrvc-relay
+sudo systemctl status easyrvc-relay
+```
+
+### 4. 本地算力节点
+
+本地照常安装 EasyRVC、下载模型、启动：
+
+```powershell
+.\scripts\run.ps1
+```
+
+然后打开 **关于 → 中转节点**，填写：
+
+| 字段 | 示例 | 说明 |
+|---|---|---|
+| **Relay 地址** | `https://relay.example.com` 或 `http://1.2.3.4:8080` | 只需域名或 IP:端口，不要带 `/api` |
+| **Agent Token** | `agent_xxx` | Relay 的 `RELAY_AGENT_TOKEN` |
+| **Agent ID** | `local-gpu` | 多台算力节点时保证唯一 |
+| **显示名称** | `本地 3060` | Relay 状态里显示 |
+| **本地 EasyRVC 地址** | `http://127.0.0.1:7860` | 本地服务端口 |
+| **本地 API Key** | `ezrvc_xxx` | 仅当本地也开启 `EASYRVC_PUBLIC=1` 时填写 |
+| **保存后自动启动 Agent** | 勾选 | 下次启动 EasyRVC 自动轮询 |
+
+按钮：
+
+- **保存**：写入 `data/relay_node.json`；勾选自动启动会立即启动 Agent；
+- **测试连接**：先保存，再向 Relay 注册一次，显示延迟和上报模型数；
+- **启动 / 停止**：手动控制本地 Agent 子进程；
+- 下方显示 Agent 日志末尾和错误信息。
+
+Agent 是 EasyRVC 启动的 **子进程**，通过出站 HTTPS 访问 Relay；不会在本地打开公网端口。
+
+### 5. 命令行方式（可选）
+
+不使用设置页时，也可以单独运行：
+
+```powershell
+$env:RELAY_URL="https://relay.example.com"
+$env:RELAY_AGENT_TOKEN="agent_xxx"
+.\.venv\Scripts\python.exe -m relay.agent --relay $env:RELAY_URL --token $env:RELAY_AGENT_TOKEN
+```
+
+或：
+
+```powershell
+.\scripts\run_agent.ps1
+```
+
+### 6. 用 Relay 的 API 调用
+
+Relay 的客户端 API 与 EasyRVC 基本一致：
+
+```bash
+export RELAY_KEY="relay_xxx"
+
+curl -H "Authorization: Bearer $RELAY_KEY" \
+  -F "file=@song.mp3" \
+  -F "model_id=feiyu" \
+  https://relay.example.com/api/convert
+```
+
+TTS：
+
+```bash
+curl -H "Authorization: Bearer $RELAY_KEY" \
+  -F "text=你好，今天也辛苦啦。" \
+  -F "tts_engine=auto" \
+  -F "model_id=nahida" \
+  https://relay.example.com/api/tts
+```
+
+人声分离：
+
+```bash
+curl -H "Authorization: Bearer $RELAY_KEY" \
+  -F "file=@song.mp3" \
+  -F "device=gpu" \
+  https://relay.example.com/api/separate
+```
+
+轮询任务和下载：
+
+```bash
+curl -H "Authorization: Bearer $RELAY_KEY" \
+  https://relay.example.com/api/jobs/JOB_ID
+
+curl -H "Authorization: Bearer $RELAY_KEY" \
+  -o result.wav \
+  https://relay.example.com/api/jobs/JOB_ID/audio
+```
+
+### 7. Relay 协议
+
+Agent → Relay：
+
+```text
+POST /agent/register
+GET  /agent/poll?wait=20
+GET  /agent/jobs/{id}/input
+POST /agent/jobs/{id}/progress
+POST /agent/jobs/{id}/complete
+POST /agent/jobs/{id}/fail
+```
+
+Agent Token 放在：
+
+```http
+X-Agent-Token: agent_xxx
+X-Agent-Id: local-gpu
+```
+
+客户端 → Relay：
+
+```text
+POST /api/convert
+POST /api/separate
+POST /api/tts
+GET  /api/jobs/{id}
+GET  /api/jobs/{id}/audio
+GET  /api/jobs/{id}/segments/{index}
+GET  /api/jobs/{id}/stems/{name}
+POST /api/jobs/{id}/cancel
+GET  /api/system
+GET  /api/models
+GET  /api/history
+GET  /api/stats
+```
+
+Relay API Key 放在：
+
+```http
+Authorization: Bearer relay_xxx
+```
+
+### 8. 断线、重试与取消
+
+- Agent 领取任务后 **5 分钟**没有进展，Relay 会重新排队；
+- 客户端取消后，Agent 的完成请求会被拒绝；
+- Agent 断线时任务保持 claimed，超时后自动回到 queued；
+- Relay 数据在 `RELAY_DATA`，迁移时复制整个目录即可。
+
+### 9. Relay 公网密钥管理
+
+当前 Relay 的客户端密钥来自环境变量 `RELAY_API_KEYS`，适合个人/小团队：
+
+```text
+RELAY_API_KEYS=relay_key_1,relay_key_2
+```
+
+需要多租户、配额、Web 管理时，建议在 Relay 前加一层 API 网关，或后续扩展 Relay 的密钥表。
+
+---
+
+## 算力节点设置页
+
+本地 EasyRVC 的 **关于 → 中转节点** 就是算力节点的通信设置页。它解决的是“我不想改环境变量、不想手写 agent 命令”的问题。
+
+保存后配置文件：
+
+```text
+data/relay_node.json
+```
+
+Agent 日志：
+
+```text
+data/relay-agent.log
+```
+
+设置页会显示：
+
+- Relay 地址（域名或 IP:端口）
+- Token 是否已保存（不会回显明文）
+- Agent 是否运行、PID
+- 最近一次错误
+- 最近 18 行 Agent 日志
+
+保存后如果勾选自动启动，EasyRVC 下次启动会自动拉起 Agent；手动「停止」会关闭自动启动标记。
+
+---
+
+## 本地 API
+
+### 转换
 
 ```http
 POST /api/convert
@@ -234,15 +651,18 @@ index_rate=0.3
 protect=0.33
 rms_mix=1.0
 f0_method=rmvpe|yin
-runs=1|3|5
+runs=1
 keep_accompaniment=true|false
 segment_seconds=0|30|60|90|120
 segment_action=merge|separate
 vocal_gain_db=0
 accompaniment_gain_db=0
+model_id=feiyu
 ```
 
-### 人声分离（仅提取音轨）
+默认分段是 **60 秒 / merge**。
+
+### 人声分离
 
 ```http
 POST /api/separate
@@ -252,7 +672,12 @@ file=@song.mp3
 device=gpu|cpu
 ```
 
-返回普通 job；完成后 `job.stems` 提供 `vocals` / `accompaniment` 下载地址。
+完成后 `job.stems` 提供：
+
+```text
+/api/jobs/{id}/stems/vocals
+/api/jobs/{id}/stems/accompaniment
+```
 
 ### TTS
 
@@ -260,92 +685,226 @@ device=gpu|cpu
 POST /api/tts
 Content-Type: multipart/form-data
 
-text=你好，我是大肥鱼。
+text=你好
 device=gpu
 f0_device=cpu
 pitch=0
 tts_engine=auto|edge|sapi
 voice=zh-CN-XiaoxiaoNeural
+model_id=feiyu
 ```
 
-任务接口：
+### 中转节点设置 API
 
-- `GET /api/jobs/{id}` → 状态 / 进度 / metrics / segments
-- `GET /api/jobs/{id}/audio` → WAV
-- `GET /api/jobs/{id}/audio?format=mp3` → MP3
-- `GET /api/jobs/{id}/segments/{index}/audio` → 分段 WAV
-- `POST /api/jobs/{id}/cancel`
-- `GET /api/system` / `GET /api/stats` / `GET /api/history` / `GET /api/history.csv`
-
-## 架构
-
-```
-web/ (vanilla HTML/CSS/JS)
-        │ fetch / FormData
-        ▼
-app/main.py  FastAPI routes / static files
-        │
-        ├── app/jobs.py      单 worker 队列、进度、取消、分段结果
-        ├── app/engine.py    设备切换、分离/分段/混音编排、计时、显存
-        ├── app/separator.py Demucs 分离 + 人声/伴奏混音
-        ├── app/tts.py       Edge TTS / Windows SAPI
-        ├── app/realtime.py  TODO 实时变声（UI 已移除，保留实验代码）
-        ├── app/audio.py     miniaudio 解码 / 立体声 WAV / 波形 / MP3
-        ├── app/db.py        SQLite jobs 表 + CSV 数据
-        └── app/config.py    模型清单、路径、限制
-                │
-                ▼
-vendor/rvc/  Applio RVC 精简推理核心（MIT）
+```text
+GET  /api/relay/status
+GET  /api/relay/config
+PUT  /api/relay/config
+POST /api/relay/start
+POST /api/relay/stop
+POST /api/relay/test
 ```
 
-## 目录
+公网模式下，`GET` 需要 `read`，修改/启动/测试需要 `admin`。
 
+### 任务
+
+```text
+GET  /api/jobs/{id}
+GET  /api/jobs/{id}/input
+GET  /api/jobs/{id}/audio
+GET  /api/jobs/{id}/audio?format=mp3
+GET  /api/jobs/{id}/segments/{index}/audio
+GET  /api/jobs/{id}/stems/{name}
+GET  /api/jobs/{id}/logs
+POST /api/jobs/{id}/cancel
+GET  /api/history
+GET  /api/stats
+GET  /api/history.csv
+DELETE /api/history
 ```
+
+---
+
+## 日志与研究数据
+
+每个任务都有结构化日志：
+
+```json
+{
+  "t": "2026-12-03T19:07:06.123+00:00",
+  "elapsed_s": 12.3456,
+  "stage": "inference",
+  "level": "info",
+  "message": "第 1/1 段 · 第 1/1 次：声码器推理 100%"
+}
+```
+
+查看：
+
+- WebUI 转换进度下方的「运行日志」；
+- 记录页点击任务 → 详情 → 运行日志；
+- `GET /api/jobs/{id}/logs`；
+- CSV 的 `log_count`、`last_log`。
+
+SQLite：`data/easyrvc.db`，一次 run 一行 CSV。
+
+---
+
+## 配置项速查
+
+### EasyRVC
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `EASYRVC_PUBLIC` | `0` | `1` 开启登录/密钥 |
+| `EASYRVC_ADMIN_PASSWORD` | 空 | 公网模式必填 |
+| `EASYRVC_COOKIE_SECURE` | `auto` | `auto`/`1`/`0` |
+| `EASYRVC_SESSION_HOURS` | `24` | 登录会话有效期 |
+| `EASYRVC_DATA` | `./data` | 数据目录 |
+| `EASYRVC_MODELS` | `./models` | 模型目录 |
+| `EASYRVC_MAX_UPLOAD_MB` | `80` | 上传上限 |
+| `EASYRVC_MAX_DURATION` | `600` | 音频时长上限 |
+| `EASYRVC_ENABLE_REALTIME` | `0` | 仅实验用；UI 已移除 |
+| `TORCH_HOME` | `./.cache/torch` | Demucs 缓存 |
+
+### Relay
+
+| 变量 | 说明 |
+|---|---|
+| `RELAY_API_KEYS` | 客户端密钥，逗号分隔 |
+| `RELAY_AGENT_TOKEN` | Agent 注册/领取令牌 |
+| `RELAY_PUBLIC_URL` | 对外 URL |
+| `RELAY_DATA` | SQLite 与任务文件目录 |
+| `RELAY_MAX_UPLOAD_MB` | 上传上限 |
+| `RELAY_CORS_ORIGINS` | 可选，逗号分隔 |
+
+### 本地 Agent
+
+| 变量/字段 | 说明 |
+|---|---|
+| `RELAY_URL` / 设置页 Relay 地址 | 域名或 IP:端口 |
+| `RELAY_AGENT_TOKEN` / Agent Token | Relay 令牌 |
+| `RELAY_AGENT_ID` / Agent ID | 节点唯一 ID |
+| `EASYRVC_URL` / 本地 EasyRVC 地址 | 默认 `http://127.0.0.1:7860` |
+| `EASYRVC_API_KEY` / 本地 API Key | 本地公网模式时使用 |
+
+---
+
+## 安全清单
+
+- 公网必须 HTTPS；
+- `EASYRVC_ADMIN_PASSWORD` 用长随机密码，不要用默认值；
+- API Key 只放在服务端环境变量，不写前端；
+- `RELAY_AGENT_TOKEN` 和 `RELAY_API_KEYS` 不要提交 Git；
+- 本地 EasyRVC 保持 `127.0.0.1`，不要直接映射到公网；
+- Relay 只开放 443，8080 只监听本机/内网；
+- 反向代理传 `X-Forwarded-Proto`；
+- 定期轮换密钥；吊销旧 key；
+- 不要用公网 EasyRVC 的实时变声控制远程设备（当前已默认关闭）；
+- 模型和生成的音频可能涉及角色/声音版权，仅用于合法、非商业的个人创作。
+
+---
+
+## 常见问题
+
+### 登录后仍然 401
+
+- 检查是否 HTTPS；`EASYRVC_COOKIE_SECURE=1` 时 HTTP 不会发送 cookie；
+- 本地 HTTP 测试可设 `EASYRVC_COOKIE_SECURE=0`；
+- 反向代理没传 `X-Forwarded-Proto` 时手动设 `EASYRVC_COOKIE_SECURE=1`；
+- API 脚本请用 `Authorization: Bearer ezrvc_...`，不要依赖 cookie。
+
+### 公网 Relay 返回 401
+
+```text
+Authorization: Bearer relay_xxx
+```
+
+确认 Relay 的 `RELAY_API_KEYS` 包含这个值，且没有多余空格。
+
+### 设置页“测试连接”失败
+
+- Relay 地址不要带 `/api`；
+- 检查域名解析、端口、防火墙；
+- 检查 Agent Token 与 Relay 的 `RELAY_AGENT_TOKEN` 一致；
+- 如果是自签证书，客户端需要信任证书。
+
+### Agent 启动了但 Relay 看不到模型
+
+- 本地 EasyRVC 是否运行在设置页填写的地址；
+- 本地如果开了公网模式，填写本地 API Key；
+- 查看「中转节点」下方 Agent 日志；
+- 等下一次 heartbeat（最长约 30 秒）。
+
+### 任务一直 queued
+
+- Agent 是否在线；
+- Agent 日志是否有 poll 错误；
+- Relay 的 `data/relay/jobs` 是否可写。
+
+### 任务一直 claimed
+
+Agent 领取后 5 分钟没有进展，Relay 会自动重新排队；检查 Agent 日志和本地转换队列。
+
+### CUDA OOM
+
+- 6GB 显存把 F0 设为 CPU；
+- 长歌用 60 秒分段；
+- 关闭其他显存占用程序；
+- 必要时切 CPU。
+
+### Demucs 很慢 / 失败
+
+- 确认 `scripts/download_models.py --separator` 已执行；
+- 首次加载会慢；
+- `HF_HUB_OFFLINE=1` 已由代码设置，避免联网重试。
+
+---
+
+## 目录结构
+
+```text
 app/                 FastAPI 后端
-web/                 WebUI
-vendor/rvc/          RVC 推理核心 + Applio LICENSE
-scripts/             下载、二次元/自带参数模型、ContentVec 转换、启动脚本
-models/feiyu/        大肥鱼权重、索引、模型 NOTICE
+  auth.py            登录 / API Key
+  relay_node.py      算力节点 Relay 配置与 Agent 子进程
+  jobs.py            任务队列、结构化日志
+  engine.py          RVC / 分离 / 分段 / 混音
+  realtime.py        TODO 实时变声实验代码
+web/                 WebUI（原生 HTML/CSS/JS）
+  theme.css          浅色/深色主题层
+  favicon.svg        站点图标
+relay/               公网 Relay 与本地 Agent
+  server.py          Relay API
+  agent.py           本地轮询 Agent
+  store.py           Relay SQLite
+vendor/rvc/          Applio RVC 推理核心
+scripts/             模型/启动/推送/密钥脚本
+models/              模型权重与 model.json
 assets/base/         ContentVec、RMVPE
-docs/                截图
-data/                SQLite、上传与输出（运行时生成）
+docs/                截图与远程部署文档
+data/                SQLite、任务、日志（运行时生成）
 ```
 
-## 已知限制
+---
 
-- RVC 只转换人声，不“理解”音乐；歌曲模式必须先分离，否则 BGM 会被当成内容，导致发音模糊且 BGM 消失。现在默认歌曲模式会自动分离并混回。
-- 歌唱咬字受原唱、音域、模型训练集影响。清晰度优先时可试“清晰优先”参数，或降低 `index_rate`。
-- 实时变声暂时从 UI 移除（`TODO(realtime)`）；代码保留在 `app/realtime.py`，等分块/上下文/延迟方案重做后再开放。
-- TTS 的 Edge 引擎需要联网；SAPI 离线但机械感更强。两者的 GPU/CPU 选择作用于后续 RVC 音色转换。
-- 模型仅限 **个人、非商业用途**；Demucs `htdemucs` 权重同样按上游研究/非商业条款使用。详见 `models/feiyu/NOTICE.md` 与 `NOTICE.md`。
+## 模型与授权
 
-## 许可
+当前模型库包含：
 
-EasyRVC 应用代码：MIT（见 `LICENSE`）。
-RVC 推理核心：Applio MIT（见 `vendor/LICENSE-Applio.txt`）。
-大肥鱼模型、索引、角色身份与原始录音：按模型仓库 NOTICE/COPYRIGHT，**不随 MIT 代码授权**。
+- 大肥鱼 FeiyuVoice
+- 芙宁娜、纳西妲、花火、爱莉希雅、三月七
+- 胡桃、八重神子
+- 猫白灵、诗萌、梁芷柔、秧秧
 
-## 关于页
+模型权重不提交 Git。授权：
 
-![EasyRVC about](docs/about.png)
+- 大肥鱼：仅个人、非商业；
+- 二次元模型：CC-BY-NC 4.0，角色/语音版权归原权利方；
+- Richopera 模型：个人非商业，禁止二次配布，发布作品需按模型卡署名；
+- Demucs `htdemucs` 权重按上游研究/非商业条款使用；
+- EasyRVC 应用代码：MIT。
 
-关于页包含作者主页 [sakurain.net](https://sakurain.net)、GitHub / Gitee 仓库、运行环境、接口和模型授权说明。
+详见 `models/feiyu/NOTICE.md`、`models/anime/NOTICE.md`、`models/extra/*/NOTICE.md` 与 `NOTICE.md`。
 
-## 远程调用
-
-EasyRVC 提供两种远程方式，详见 [docs/REMOTE.md](docs/REMOTE.md)：
-
-1. **公网 EasyRVC**：设置 `EASYRVC_PUBLIC=1` 和 `EASYRVC_ADMIN_PASSWORD`，WebUI 登录后可在「关于 → API 密钥」生成 `ezrvc_...` 密钥；整个 `/api` 都支持用 `Authorization: Bearer` 调用。
-2. **本地 + 公网 Relay**：公网运行 `relay.server`，本地运行 `relay.agent` 主动轮询。Relay 对外提供 `/api/convert`、`/api/tts`、`/api/jobs/...`，本地不需要开放入站端口。
-
-```powershell
-# 生成 Relay 密钥
-.\.venv\Scripts\python.exe scripts\relay_keys.py
-# 公网 Relay
-.\.venv\Scripts\python.exe -m uvicorn relay.server:app --host 0.0.0.0 --port 8080
-# 本地 Agent（另开一个终端）
-.\.venv\Scripts\python.exe -m relay.agent --relay https://relay.example.com --token agent_xxx
-```
-
-实时变声器暂时从 UI 移除（`TODO(realtime)`）；后端实验代码保留，等质量重做后再接入。
-
+更深入的 Relay 部署与协议说明见 [docs/REMOTE.md](docs/REMOTE.md)。

@@ -37,6 +37,7 @@ from .config import (
 from .db import Database
 from .engine import EngineError, RVCEngine
 from .jobs import JobManager
+from .relay_node import RelayNode
 
 APP_VERSION = "1.0.0"
 # TODO(realtime): the voice changer is disabled until its quality is reworked.
@@ -52,6 +53,7 @@ _engine: RVCEngine | None = None
 _jobs: JobManager | None = None
 _realtime: realtime.RealtimeManager | None = None
 _auth: AuthStore | None = None
+_relay_node: RelayNode | None = None
 _login_attempts: dict[str, list[float]] = {}
 
 
@@ -85,11 +87,23 @@ def auth_store() -> AuthStore:
     return _auth
 
 
+def relay_node() -> RelayNode:
+    if _relay_node is None:
+        raise RuntimeError("relay node is not initialized")
+    return _relay_node
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _db, _engine, _jobs, _realtime, _auth
+    global _db, _engine, _jobs, _realtime, _auth, _relay_node
     ensure_directories()
     _auth = AuthStore()
+    _relay_node = RelayNode()
+    try:
+        if _relay_node.config.get("enabled"):
+            _relay_node.start()
+    except Exception as exc:
+        _relay_node.last_error = f"自动启动失败：{exc}"
     if _auth.enabled and not ADMIN_PASSWORD:
         raise RuntimeError(
             "EASYRVC_PUBLIC=1 requires EASYRVC_ADMIN_PASSWORD to be set"
@@ -111,6 +125,8 @@ async def lifespan(app: FastAPI):
             _engine.unload()
         if _db is not None:
             _db.close()
+        if _relay_node is not None:
+            _relay_node.shutdown()
         if _auth is not None:
             _auth.close()
 
@@ -138,6 +154,8 @@ def _request_token(request: Request) -> str:
 def _required_scope(request: Request) -> str:
     path = request.url.path
     if path.startswith("/api/auth/keys"):
+        return "admin"
+    if path.startswith("/api/relay") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
     if path == "/api/history" and request.method == "DELETE":
         return "admin"
@@ -415,6 +433,51 @@ def load_engine(payload: dict[str, Any]):
 def unload_engine():
     engine().unload()
     return {"ok": True, "status": engine().status()}
+
+
+@app.get("/api/relay/status")
+def relay_status():
+    return relay_node().public()
+
+
+@app.get("/api/relay/config")
+def relay_config():
+    return relay_node().public()
+
+
+@app.put("/api/relay/config")
+def save_relay_config(payload: dict[str, Any]):
+    try:
+        return {"ok": True, "relay": relay_node().save(payload)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"启动 Agent 失败：{exc}") from exc
+
+
+@app.post("/api/relay/start")
+def start_relay_agent():
+    try:
+        return {"ok": True, "relay": relay_node().start()}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"启动 Agent 失败：{exc}") from exc
+
+
+@app.post("/api/relay/stop")
+def stop_relay_agent():
+    return {"ok": True, "relay": relay_node().stop()}
+
+
+@app.post("/api/relay/test")
+def test_relay_agent():
+    try:
+        return {"ok": True, "test": relay_node().test(), "relay": relay_node().public()}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"连接测试失败：{exc}") from exc
 
 
 @app.get("/api/realtime/devices")
