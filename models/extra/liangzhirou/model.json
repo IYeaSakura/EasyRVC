@@ -1,0 +1,41 @@
+{
+  "id": "liangzhirou",
+  "name": "梁芷柔 · Liang Zhirou",
+  "short_name": "梁芷柔",
+  "version": "RVC v2 · 40 kHz",
+  "description": "40 kHz 中文女声；模型卡推荐索引 0.75、RMVPE，含少量 CV 亲唱素材，长音更稳。",
+  "language": "zh",
+  "sample_rate": 40000,
+  "rvc_version": "v2",
+  "pth": "liangzhirou.pth",
+  "index": "liangzhirou.index",
+  "sha256": {
+    "pth": "d85818a7368d2968cb93f47963ed5e68b6c18839955efba8d39359eff3a2ba6e",
+    "index": "91d71b69913952ad44e551d036fd1cd7df65d238676437603a4671b08842a245"
+  },
+  "source": "https://huggingface.co/Richopera/LiangZhirou-rvc-v2",
+  "author": "Richopera / 角色cv：酒儿",
+  "credit": [
+    "Richopera",
+    "角色cv：酒儿"
+  ],
+  "game": "《候鸟》中配",
+  "license": "Richopera Voice Model License v2.0（个人非商业，禁止二次配布）",
+  "license_url": "https://huggingface.co/Richopera/LiangZhirou-rvc-v2",
+  "tags": [
+    "40 kHz",
+    "RVC v2",
+    "Female",
+    "中文",
+    "自带参数"
+  ],
+  "recommended": {
+    "pitch": 0,
+    "index_rate": 0.75,
+    "protect": 0.33,
+    "rms_mix": 1.0,
+    "f0_method": "rmvpe",
+    "f0_device": "cpu"
+  },
+  "preset_note": "模型卡推荐索引 0.75 / RMVPE；protect/RMS 采用 RVC 默认"
+}

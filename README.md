@@ -85,7 +85,7 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 .\.venv\Scripts\python.exe scripts\download_anime_models.py --all
 ```
 
-从 ModelScope 的 `aihobbyist/RVC_Model_Collection` 精选 5 个 **48 kHz RVC v2** 中文女声：
+从 ModelScope 的 `aihobbyist/RVC_Model_Collection` 精选 7 个 **48 kHz RVC v2** 中文女声：
 
 | ID | 角色 | 来源作品 | 索引 |
 |---|---|---|---|
@@ -94,6 +94,8 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 | `sparkle` | 花火 · Sparkle | 崩坏：星穹铁道 | 100 MB |
 | `elysia` | 爱莉希雅 · Elysia | 崩坏3 | 129 MB |
 | `march7` | 三月七 · March 7th | 崩坏：星穹铁道 | 30 MB |
+| `hutao` | 胡桃 · Hu Tao | 原神 | 30 MB |
+| `yae` | 八重神子 · Yae Miko | 原神 | 30 MB |
 
 这些模型使用 **CC-BY-NC 4.0**，角色/语音版权归米哈游等原权利方，仅限个人非商业二次创作，禁止二次配布。下载后会自动写入 `models/anime/<id>/model.json`，刷新页面即可在转换台、TTS、变声器的模型下拉框中选择。
 
@@ -110,11 +112,12 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 |---|---|---|---:|---|
 | `maobailing` | 猫白灵 · Maobailing | 原创合成声线 | 40 kHz | 索引 0.60 / 保护 0.40 / RMS 0.50 / RMVPE |
 | `shimeng` | 诗萌 · Shimeng | 《透明的她与真实的我》 | 40 kHz | 索引 0.75 / RMVPE |
+| `liangzhirou` | 梁芷柔 · Liang Zhirou | 《候鸟》 | 40 kHz | 索引 0.75 / RMVPE |
 | `yangyang` | 秧秧 · Yangyang | 《鸣潮》 | 40 kHz | 索引 0.75 / RMVPE |
 
-当前本地已下载 `maobailing`；`shimeng` / `yangyang` 可单独执行 `--only` 下载。
+四个模型均已下载并校验。`shimeng` / `liangzhirou` / `yangyang` 使用 Richopera Voice Model License v2.0（个人非商业、禁止二次配布）；`maobailing` 使用 Apache-2.0。
 
-`maobailing` 使用 **Apache-2.0**；`shimeng` / `yangyang` 使用 **Richopera Voice Model License v2.0**：仅限个人非商业，禁止二次配布，发布作品需按模型卡署名。三者的 `README` / `PARAMS.md` 和 `NOTICE.md` 会一并下载到模型目录。
+Richopera 模型发布作品时需按模型卡署名：诗萌 `角色cv：可可味`，梁芷柔 `角色cv：酒儿`，秧秧 `角色cv：虫虫`，语音模型均写 `Richopera`。各模型的 `README` / `PARAMS.md` / `LICENSE` 和 `NOTICE.md` 会一并下载到模型目录。
 
 ### 3. 启动
 

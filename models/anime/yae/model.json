@@ -1,0 +1,45 @@
+{
+  "id": "yae",
+  "name": "八重神子 · Yae Miko",
+  "short_name": "八重神子",
+  "version": "RVC v2 · 48 kHz",
+  "description": "慵懒、优雅、略带狐狸感的成熟女声",
+  "language": "zh",
+  "sample_rate": 48000,
+  "rvc_version": "v2",
+  "pth": "yae.pth",
+  "index": "yae.index",
+  "sha256": {
+    "pth": "aeffe0cdbb967f3fcc58b4c779287b0491043890c4eb590f039a3df56aa7c5e7",
+    "index": "a4d5cc60c04104555e1d8dc8d917e75647da59054bdfe6c71a3b5205e28a6849"
+  },
+  "source": "https://modelscope.cn/models/aihobbyist/RVC_Model_Collection",
+  "author": "红血球AE3803、白菜工厂1145号员工、YSJS有所建树、小虫哥_、prts.wiki",
+  "credit": [
+    "红血球AE3803",
+    "白菜工厂1145号员工",
+    "YSJS有所建树",
+    "小虫哥_",
+    "prts.wiki"
+  ],
+  "game": "原神",
+  "license": "CC-BY-NC 4.0；角色/语音版权归原权利方，仅限非商业二次创作，不得二次配布。",
+  "license_url": "https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hans",
+  "tags": [
+    "48 kHz",
+    "RVC v2",
+    "Anime",
+    "Female",
+    "zh",
+    "CC-BY-NC"
+  ],
+  "recommended": {
+    "pitch": 0,
+    "index_rate": 0.5,
+    "protect": 0.45,
+    "rms_mix": 0.6,
+    "f0_method": "rmvpe",
+    "f0_device": "cpu"
+  },
+  "preset_note": "合集 48kHz 起始预设；建议按素材微调"
+}

@@ -125,6 +125,52 @@
         "f0_device": "cpu"
       },
       "preset_note": "合集 48kHz 起始预设；建议按素材微调"
+    },
+    {
+      "id": "hutao",
+      "display_name": "胡桃 · Hu Tao",
+      "game": "原神",
+      "language": "zh",
+      "description": "活泼、俏皮、略带戏谑的少女音",
+      "root": "48k（新版）/原神/中文/胡桃",
+      "pth_name": "胡桃.pth",
+      "pth_size": 57630112,
+      "pth_sha256": "7d87ff8d243dee392b354fd24d0372069b890f3d694e4041f799cd9206b2bb25",
+      "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
+      "index_size": 31588619,
+      "index_sha256": "36b08bc186f8bb7fd1d954c4cb6dd442352340133f7bc2dd4c3d9327faab17bc",
+      "recommended": {
+        "pitch": 0,
+        "index_rate": 0.5,
+        "protect": 0.45,
+        "rms_mix": 0.6,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu"
+      },
+      "preset_note": "合集 48kHz 起始预设；建议按素材微调"
+    },
+    {
+      "id": "yae",
+      "display_name": "八重神子 · Yae Miko",
+      "game": "原神",
+      "language": "zh",
+      "description": "慵懒、优雅、略带狐狸感的成熟女声",
+      "root": "48k（新版）/原神/中文/八重神子",
+      "pth_name": "八重神子.pth",
+      "pth_size": 57630112,
+      "pth_sha256": "aeffe0cdbb967f3fcc58b4c779287b0491043890c4eb590f039a3df56aa7c5e7",
+      "index_name": "added_IVF256_Flat_nprobe_1_default_exp_name_v2.index",
+      "index_size": 31588619,
+      "index_sha256": "a4d5cc60c04104555e1d8dc8d917e75647da59054bdfe6c71a3b5205e28a6849",
+      "recommended": {
+        "pitch": 0,
+        "index_rate": 0.5,
+        "protect": 0.45,
+        "rms_mix": 0.6,
+        "f0_method": "rmvpe",
+        "f0_device": "cpu"
+      },
+      "preset_note": "合集 48kHz 起始预设；建议按素材微调"
     }
   ]
 }

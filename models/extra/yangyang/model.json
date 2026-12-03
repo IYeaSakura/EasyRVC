@@ -1,0 +1,41 @@
+{
+  "id": "yangyang",
+  "name": "秧秧 · Yangyang",
+  "short_name": "秧秧",
+  "version": "RVC v2 · 40 kHz",
+  "description": "40 kHz 中文女声；模型卡推荐索引 0.75、RMVPE，音域偏窄，适合抒情慢歌。",
+  "language": "zh",
+  "sample_rate": 40000,
+  "rvc_version": "v2",
+  "pth": "yangyang.pth",
+  "index": "yangyang.index",
+  "sha256": {
+    "pth": "6f25a29c5aff123938b3527fd7a9be401c70a4427334898a728aaff10b0480f4",
+    "index": "67f005d138d9f22333a6ef4235cf803b0089640218809bcb47db03884427d7d2"
+  },
+  "source": "https://huggingface.co/Richopera/Yangyang-rvc-v2",
+  "author": "Richopera / 角色cv：虫虫",
+  "credit": [
+    "Richopera",
+    "角色cv：虫虫"
+  ],
+  "game": "《鸣潮》中配",
+  "license": "Richopera Voice Model License v2.0（个人非商业，禁止二次配布）",
+  "license_url": "https://huggingface.co/Richopera/Yangyang-rvc-v2",
+  "tags": [
+    "40 kHz",
+    "RVC v2",
+    "Female",
+    "中文",
+    "自带参数"
+  ],
+  "recommended": {
+    "pitch": 0,
+    "index_rate": 0.75,
+    "protect": 0.33,
+    "rms_mix": 1.0,
+    "f0_method": "rmvpe",
+    "f0_device": "cpu"
+  },
+  "preset_note": "模型卡推荐索引 0.75 / RMVPE；protect/RMS 采用 RVC 默认"
+}
