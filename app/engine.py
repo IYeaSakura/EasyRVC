@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import copy as shallow_copy
 import gc
 import os
+import platform
 import threading
 import time
 from dataclasses import dataclass, field
@@ -188,11 +189,20 @@ class RVCEngine:
             faiss_ready = False
             faiss_version = None
         assets = base_asset_status()
+        try:
+            import psutil
+
+            memory_total_gb = round(psutil.virtual_memory().total / (1024 ** 3), 1)
+        except Exception:
+            memory_total_gb = None
         return {
             "gpu": gpu,
             "cuda_available": cuda,
             "cuda_stats": _cuda_stats(),
             "cpu_count": os.cpu_count() or 1,
+            "memory_total_gb": memory_total_gb,
+            "platform": f"{platform.system()} {platform.release()}",
+            "python": platform.python_version(),
             "torch_threads": _torch_threads(),
             "faiss": {"ready": faiss_ready, "version": faiss_version},
             "assets": assets,

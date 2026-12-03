@@ -143,6 +143,22 @@
     }
   }
 
+  function renderAboutRuntime(system) {
+    const box = $("#aboutRuntime");
+    if (!box) return;
+    const r = system.runtime || {};
+    const gpu = r.gpu || {};
+    const stats = r.cuda_stats || {};
+    const vram = Number(stats.vram_total_mb || 0);
+    const device = gpu.available
+      ? `${escapeHtml(gpu.name || "CUDA GPU")} · ${vram ? `${Math.round(vram)} MB 显存` : "显存未知"}`
+      : `CPU only · ${r.cpu_count || "?"} 线程`;
+    const cuda = gpu.available ? `CUDA ${escapeHtml(gpu.cuda || "?")} · compute ${escapeHtml(gpu.capability || "?")}` : "CUDA 不可用";
+    const torch = `PyTorch ${escapeHtml(gpu.torch || "?")} · Python ${escapeHtml(r.python || "?")}`;
+    const memory = r.memory_total_gb ? `${escapeHtml(r.platform || "")} · ${r.memory_total_gb} GB RAM` : escapeHtml(r.platform || "");
+    box.innerHTML = `<p><strong>${device}</strong></p><p>${cuda} · ${torch}</p><p>${memory}${r.faiss?.ready ? ` · FAISS ${escapeHtml(r.faiss.version || "")}` : ""}</p><p>RVC：Applio vendor · ContentVec · RMVPE · HiFi-GAN</p><p>分离：Demucs htdemucs · TTS：Edge / Windows SAPI</p><p>数据：<code>data/</code> · 输出：<code>data/jobs/</code></p>`;
+  }
+
   function setGpuStatus(kind, text) {
     const pill = $("#gpuStatus");
     pill.classList.remove("is-good", "is-bad");
@@ -163,6 +179,7 @@
       : `CPU · ${system.runtime?.cpu_count || "?"} 线程`;
     const footer = $("#footerGpu");
     if (footer) footer.textContent = `PyTorch ${gpu.torch || "—"} · ${cuda ? gpuName : "CPU only"}`;
+    renderAboutRuntime(system);
 
     const gpuSeg = $('#deviceSeg [data-device="gpu"]');
     if (gpuSeg) {
@@ -236,7 +253,6 @@
     updateF0Buttons();
     populateModelSelects();
     updateActiveModelInfo();
-    renderModelLibrary();
     loadTtsVoices();
     if (!cuda) {
       setTtsDevice("cpu");
@@ -418,6 +434,55 @@
         toast("复制失败，请手动选择", "error");
       }
     });
+  }
+
+  /* ------------------------------------------------------------- import model */
+  async function importModel() {
+    const pth = $("#importPth")?.files?.[0];
+    const modelId = $("#importId")?.value.trim().toLowerCase() || "";
+    if (!pth) { toast("请选择 .pth 权重", "error"); return; }
+    if (!/^[a-z0-9][a-z0-9_-]{1,31}$/.test(modelId)) {
+      toast("模型 ID 只能使用 2–32 位小写字母、数字、- 或 _", "error");
+      return;
+    }
+    const form = new FormData();
+    form.append("pth", pth);
+    const index = $("#importIndex")?.files?.[0];
+    if (index) form.append("index", index);
+    form.append("model_id", modelId);
+    form.append("name", $("#importName")?.value || modelId);
+    form.append("description", $("#importDesc")?.value || "");
+    form.append("license", $("#importLicense")?.value || "");
+    const button = $("#importModelBtn");
+    const message = $("#importMessage");
+    button.disabled = true;
+    message.className = "relay-message";
+    message.textContent = "正在上传并校验模型…";
+    try {
+      const result = await api("/api/models/import", { method: "POST", body: form });
+      message.className = "relay-message is-good";
+      message.textContent = `已导入 ${result.model.name} · ${result.model.checkpoint?.sample_rate || result.model.sample_rate} Hz`;
+      $("#importPth").value = "";
+      $("#importIndex").value = "";
+      $("#importId").value = "";
+      $("#importName").value = "";
+      $("#importDesc").value = "";
+      $("#importLicense").value = "";
+      await loadSystem();
+      populateModelSelects();
+      applyModelParams(currentModelId());
+      toast("模型已导入，可在音色模型中选择", "success");
+    } catch (error) {
+      message.className = "relay-message is-bad";
+      message.textContent = error.message;
+      toast(error.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function bindModelImport() {
+    $("#importModelBtn")?.addEventListener("click", importModel);
   }
 
   /* ------------------------------------------------------------- relay node */
@@ -1094,6 +1159,7 @@
     $("#progressPercent").textContent = "0%";
     $("#progressStage").textContent = "正在上传…";
     $("#consoleLines").innerHTML = "";
+    if ($("#runtimeConsole")) $("#runtimeConsole").open = true;
     state.logs = [];
     addLog(`上传 ${state.file.name}（${fmt.bytes(state.file.size)}）`);
     $("#convertBtn").disabled = true;
@@ -1181,7 +1247,7 @@
     $("#progressPercent").textContent = fmt.pct(progress);
     $("#progressStage").textContent = job.stage || "处理中…";
     $("#elapsed").textContent = fmt.clock(job.elapsed || (Date.now() - state.startedAt) / 1000);
-    if (Array.isArray(job.logs) && job.logs.length) {
+    if (normalizeLogs(job.logs).length) {
       renderServerLogs(job.logs);
     } else if (job.stage && job.stage !== state.lastStage) {
       addLog(job.stage);
@@ -1212,10 +1278,17 @@
     if (progress >= 1) $("#progressTitle").textContent = "转换完成";
   }
 
+  function normalizeLogs(logs) {
+    if (!Array.isArray(logs)) return [];
+    return logs.map((entry) => (typeof entry === "string" ? { message: entry, stage: "log" } : entry));
+  }
+
   function renderServerLogs(logs) {
     const lines = $("#consoleLines");
     if (!lines) return;
-    lines.innerHTML = logs.map((entry) => {
+    const entries = normalizeLogs(logs);
+    if ($("#logCount")) $("#logCount").textContent = String(entries.length);
+    lines.innerHTML = entries.map((entry) => {
       const stamp = entry.t ? new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
       const level = entry.level && entry.level !== "info" ? ` log-${entry.level}` : "";
       return `<div><time>${stamp}</time><em>${escapeHtml(entry.stage || "")}</em><span class="${level.trim()}">${escapeHtml(entry.message || "")}</span></div>`;
@@ -1249,6 +1322,21 @@
   }
 
   /* ------------------------------------------------------------- result view */
+  function renderResultLogs(logs) {
+    const entries = normalizeLogs(logs);
+    const box = $("#resultLogLines");
+    const block = $("#resultConsole");
+    if (!box || !block) return;
+    block.hidden = !entries.length;
+    if (!entries.length) return;
+    if ($("#resultLogCount")) $("#resultLogCount").textContent = String(entries.length);
+    box.innerHTML = entries.map((entry) => {
+      const stamp = entry.t ? new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
+      return `<div><time>${stamp}</time><em>${escapeHtml(entry.stage || "")}</em><span class="${entry.level === "error" ? "log-error" : ""}">${escapeHtml(entry.message || "")}</span></div>`;
+    }).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+
   function renderResult(job) {
     const metrics = job.metrics || {};
     const inputUrl = job.input_url || `/api/jobs/${job.id}/input`;
@@ -1277,6 +1365,7 @@
     `).join("");
 
     $("#resultFootnote").textContent = `${metrics.model_label || "Feiyu"} · ${String(metrics.device || job.device).toUpperCase()} · ${metrics.audio_duration_s || "?"}s 输入 · ${metrics.output_sr || 40000} Hz ${metrics.keep_accompaniment ? "立体声 + 伴奏" : "单声道"} 输出`;
+    renderResultLogs(job.logs);
 
     state.outputPeaks = metrics.waveform || null;
     $("#resultPanel").hidden = false;
@@ -1333,20 +1422,6 @@
   }
 
   /* ------------------------------------------------------------- TTS */
-  function renderModelLibrary() {
-    const box = $("#modelLibrary");
-    if (!box) return;
-    box.innerHTML = state.models.map((model) => {
-      const tags = (model.tags || []).slice(0, 4).map((tag) => `<span>${escapeHtml(tag)}</span>`).join("");
-      return `<div class="model-tile">
-        <div class="model-tile-top"><strong>${escapeHtml(model.name)}</strong><span class="${model.ready ? "model-tile-ready" : "model-tile-miss"}">${model.ready ? "READY" : "MISSING"}</span></div>
-        <small>${escapeHtml(model.version || "")} · ${escapeHtml(model.game || model.language || "")}</small>
-        <p>${escapeHtml(model.description || "")}</p>
-        <div class="model-tile-tags">${tags}</div>
-      </div>`;
-    }).join("");
-  }
-
   function populateModelSelects() {
     const ready = state.models.filter((model) => model.ready);
     for (const selector of ["#ttsModel"]) {
@@ -1815,7 +1890,7 @@
         <h4>参数</h4>
         <pre>${escapeHtml(JSON.stringify(params, null, 2))}</pre>
         <h4>运行日志</h4>
-        <div class="job-log">${(job.logs || []).map((entry) => {
+        <div class="job-log">${normalizeLogs(job.logs).map((entry) => {
           const stamp = entry.t ? new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
           return `<div class="${entry.level === "error" ? "log-error" : ""}"><span class="log-time">${stamp}</span> <span class="log-stage">${escapeHtml(entry.stage || "")}</span> ${escapeHtml(entry.message || "")}</div>`;
         }).join("") || "—"}</div>
@@ -1848,6 +1923,7 @@
     bindTabs();
     bindTheme();
     bindAuth();
+    bindModelImport();
     bindRelay();
     bindControls();
     bindSeparation();

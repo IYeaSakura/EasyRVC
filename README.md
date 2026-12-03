@@ -153,6 +153,44 @@ C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-package
 
 ---
 
+## 导入自己的模型
+
+打开 **关于 → 模型导入**，填写：
+
+| 字段 | 说明 |
+|---|---|
+| 模型 ID | 2–32 位小写字母、数字、`-`、`_`，例如 `my-voice` |
+| 显示名称 | 转换台/TTS 下拉框显示的名字 |
+| RVC 权重 `.pth` | 必填，RVC v2/v1 均可，导入时读取采样率与版本 |
+| 索引 `.index` | 可选，FAISS 256/768 维 |
+| 描述 / 授权说明 | 本地展示与自己留存 |
+
+导入后会写入：
+
+```text
+models/imported/<model-id>/model.pth
+models/imported/<model-id>/model.index
+models/imported/<model-id>/model.json
+```
+
+导入完成会出现在「音色模型」下拉框。默认参数是 `index 0.30 / protect 0.33 / RMS 1.00`，可手动调整并按模型记忆。
+
+对应 API：
+
+```http
+POST /api/models/import
+Content-Type: multipart/form-data
+
+pth=@model.pth
+index=@model.index        # 可选
+model_id=my-voice
+name=我的音色
+description=本地导入
+license=个人非商业
+```
+
+公网模式下该接口需要 `admin` 权限。
+
 ## 本地使用
 
 ### 转换
@@ -707,6 +745,13 @@ POST /api/relay/test
 
 公网模式下，`GET` 需要 `read`，修改/启动/测试需要 `admin`。
 
+### 模型
+
+```text
+GET  /api/models
+POST /api/models/import
+```
+
 ### 任务
 
 ```text
@@ -849,7 +894,7 @@ Agent 领取后 5 分钟没有进展，Relay 会自动重新排队；检查 Agen
 
 ### CUDA OOM
 
-- 6GB 显存把 F0 设为 CPU；
+- 显存较小时把 F0 设为 CPU；
 - 长歌用 60 秒分段；
 - 关闭其他显存占用程序；
 - 必要时切 CPU。
@@ -890,7 +935,7 @@ data/                SQLite、任务、日志（运行时生成）
 
 ## 模型与授权
 
-当前模型库包含：
+当前可用模型：
 
 - 大肥鱼 FeiyuVoice
 - 芙宁娜、纳西妲、花火、爱莉希雅、三月七

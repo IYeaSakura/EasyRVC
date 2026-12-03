@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
+import re
+import shutil
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -27,12 +30,15 @@ from .auth import (
 from .config import (
     DEFAULT_MODEL_ID,
     JOB_DIR,
+    MAX_MODEL_BYTES,
     MAX_UPLOAD_BYTES,
+    MODEL_IMPORT_DIR,
     SUPPORTED_EXTENSIONS,
     WEB_DIR,
     ensure_directories,
     get_model,
     get_models,
+    _read_checkpoint_header,
 )
 from .db import Database
 from .engine import EngineError, RVCEngine
@@ -156,6 +162,8 @@ def _required_scope(request: Request) -> str:
     if path.startswith("/api/auth/keys"):
         return "admin"
     if path.startswith("/api/relay") and request.method not in ("GET", "HEAD", "OPTIONS"):
+        return "admin"
+    if path == "/api/models/import":
         return "admin"
     if path == "/api/history" and request.method == "DELETE":
         return "admin"
@@ -403,6 +411,107 @@ async def tts_generate(
     )
     jobs().db.update(job["id"], input_duration=round(info.duration, 3))
     return {"ok": True, "job": jobs().public(jobs().db.get(job["id"]) or job)}
+
+
+@app.post("/api/models/import")
+async def import_model(
+    pth: UploadFile = File(...),
+    index: UploadFile | None = File(None),
+    model_id: str = Form(...),
+    name: str = Form(""),
+    description: str = Form(""),
+    license: str = Form(""),
+):
+    """Import a local RVC checkpoint (and optional FAISS index)."""
+    model_id = model_id.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,31}", model_id):
+        raise HTTPException(status_code=422, detail="模型 ID 只能使用 2–32 位小写字母、数字、- 或 _")
+    if not pth.filename or Path(pth.filename).suffix.lower() != ".pth":
+        raise HTTPException(status_code=415, detail="权重必须是 .pth 文件")
+    if index is not None and index.filename and Path(index.filename).suffix.lower() != ".index":
+        raise HTTPException(status_code=415, detail="索引必须是 .index 文件")
+    if model_id in get_models(refresh=True):
+        raise HTTPException(status_code=409, detail="模型 ID 已存在")
+    directory = MODEL_IMPORT_DIR / model_id
+    if directory.exists():
+        raise HTTPException(status_code=409, detail="模型目录已存在")
+    directory.mkdir(parents=True, exist_ok=False)
+    pth_path = directory / "model.pth"
+    index_path = directory / "model.index"
+
+    async def save(upload: UploadFile, target: Path) -> int:
+        total = 0
+        with target.open("wb") as handle:
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_MODEL_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"{upload.filename} 超过 {MAX_MODEL_BYTES // (1024 * 1024)} MB 上限",
+                    )
+                handle.write(chunk)
+        return total
+
+    try:
+        await save(pth, pth_path)
+        if pth_path.stat().st_size < 1024:
+            raise HTTPException(status_code=422, detail="权重文件过小")
+        header = _read_checkpoint_header(pth_path)
+        sample_rate = int(header.get("sample_rate") or 0)
+        if sample_rate not in (32000, 40000, 48000):
+            raise HTTPException(status_code=422, detail=f"不支持的 RVC 采样率：{sample_rate}")
+        if index is not None and index.filename:
+            await save(index, index_path)
+            try:
+                import faiss
+
+                idx = faiss.read_index(str(index_path))
+                if idx.d not in (256, 768):
+                    raise ValueError(f"索引维度 {idx.d}，需要 256 或 768")
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(status_code=422, detail=f"索引校验失败：{exc}") from exc
+        else:
+            index_path = None
+        manifest = {
+            "id": model_id,
+            "name": (name or model_id).strip()[:80],
+            "short_name": (name or model_id).strip()[:80],
+            "version": f"RVC {header.get('version', 'v2')} · {sample_rate // 1000} kHz",
+            "description": description.strip()[:300],
+            "language": "zh",
+            "sample_rate": sample_rate,
+            "rvc_version": str(header.get("version", "v2")),
+            "pth": pth_path.name,
+            "index": index_path.name if index_path else "",
+            "source": "local import",
+            "author": "local",
+            "license": license.strip()[:300] or "用户导入，请自行确认模型与声音授权",
+            "tags": ["Imported", f"{sample_rate // 1000} kHz", str(header.get("version", "v2"))],
+            "recommended": {
+                "pitch": 0,
+                "index_rate": 0.3,
+                "protect": 0.33,
+                "rms_mix": 1.0,
+                "f0_method": "rmvpe",
+                "f0_device": "cpu",
+            },
+            "preset_note": "导入模型默认起始参数，请按素材微调",
+        }
+        (directory / "model.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        state = get_models(refresh=True).get(model_id)
+        if not state or not state.ready:
+            raise HTTPException(status_code=422, detail="模型校验失败：" + "；".join(state.problems if state else []))
+        return {"ok": True, "model": state.public()}
+    except Exception:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
 
 
 @app.get("/api/models")

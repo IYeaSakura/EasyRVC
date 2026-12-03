@@ -930,3 +930,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .footer a { color: var(--muted); }
 .footer a:hover { color: var(--teal); }
 .console-lines .log-error { color: #ea9a8e; }
+
+
+/* logs: the old "> " pseudo element broke the grid */
+.console-lines div::before { content: none; }
+.console-lines div { grid-template-columns: 58px 38px minmax(0, 1fr); }
+.console-lines span { min-width: 0; word-break: break-word; }
+.console-lines { max-height: 170px; }
+#logCount { color: var(--faint); margin-left: 4px; }
+.model-import-form input[type="file"] { height: auto; padding: 6px; font-size: 10px; }
+.import-btn { margin-left: 0; }

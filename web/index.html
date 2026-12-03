@@ -105,7 +105,7 @@
             <div class="field">
               <label class="field-label">F0 提取 <span>PITCH</span></label>
               <div class="segmented" id="f0Seg"><button class="seg is-active" data-f0="cpu">CPU <em>省显存</em></button><button class="seg" data-f0="gpu">GPU <em>更快</em></button></div>
-              <div class="field-hint">6GB 显存建议 CPU。</div>
+              <div class="field-hint">显存紧张时建议 F0 用 CPU。</div>
             </div>
             <div class="field field-mode">
               <label class="field-label">模式 <span>MODE</span></label>
@@ -174,7 +174,7 @@
         </div>
         <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
         <div class="progress-meta"><span id="progressStage">排队中</span><span id="progressPercent">0%</span></div>
-        <details class="console"><summary>运行日志</summary><div class="console-lines" id="consoleLines"></div></details>
+        <details class="console" id="runtimeConsole" open><summary>运行日志 <span id="logCount">0</span></summary><div class="console-lines" id="consoleLines"></div></details>
       </section>
 
       <section class="panel result-panel" id="resultPanel" hidden>
@@ -193,6 +193,7 @@
         <div class="metrics-grid" id="metricsGrid"></div>
         <div class="segment-block" id="segmentBlock" hidden><div class="benchmark-head"><h3>分段结果</h3><span>每段均可单独下载</span></div><div class="segment-list" id="segmentList"></div></div>
         <div class="benchmark-block" id="benchmarkBlock" hidden><div class="benchmark-head"><h3>重复运行</h3><span>模型加载只计算一次</span></div><div class="table-wrap compact"><table class="data-table" id="benchmarkTable"><thead><tr><th>Run</th><th>耗时</th><th>RTF</th><th>F0</th><th>推理</th><th>峰值显存</th></tr></thead><tbody></tbody></table></div></div>
+        <details class="console result-console" id="resultConsole" open hidden><summary>运行日志 <span id="resultLogCount">0</span></summary><div class="console-lines" id="resultLogLines"></div></details>
         <div class="result-foot"><span id="resultFootnote">—</span><span>已写入记录</span></div>
       </section>
     </section>
@@ -335,12 +336,26 @@
         </div>
       </section>
 
+
       <section class="panel">
-        <div class="panel-head"><div>模型库</div><span class="panel-note">LOCAL VOICES</span></div>
-        <div class="model-library" id="modelLibrary"></div>
+        <div class="panel-head"><div>模型导入</div><span class="panel-note">LOCAL .PTH</span></div>
+        <div class="settings-body">
+          <p class="muted">导入 RVC v2 的 <code>.pth</code>，可选配套 <code>.index</code>。导入后会出现在转换台、TTS 的音色模型列表中。</p>
+          <div class="relay-form model-import-form">
+            <div class="mini-field"><label for="importId">模型 ID</label><input id="importId" placeholder="my-voice（小写字母/数字/-）" /></div>
+            <div class="mini-field"><label for="importName">显示名称</label><input id="importName" placeholder="我的音色" /></div>
+            <div class="mini-field"><label for="importPth">RVC 权重 .pth</label><input id="importPth" type="file" accept=".pth" /></div>
+            <div class="mini-field"><label for="importIndex">索引 .index（可选）</label><input id="importIndex" type="file" accept=".index" /></div>
+            <div class="mini-field field-wide"><label for="importDesc">描述</label><input id="importDesc" placeholder="音色、来源、用途…" /></div>
+            <div class="mini-field field-wide"><label for="importLicense">授权说明</label><input id="importLicense" placeholder="例如：个人非商业，仅本地使用" /></div>
+          </div>
+          <div class="relay-actions"><button class="convert-btn import-btn" id="importModelBtn"><span class="convert-btn-main">导入模型</span><span class="convert-btn-sub">校验后写入 models/imported</span></button></div>
+          <div class="relay-message" id="importMessage"></div>
+        </div>
       </section>
+
       <div class="settings-grid">
-        <section class="panel"><div class="panel-head"><div>运行环境</div></div><div class="settings-body"><p>PyTorch <code>2.11.0+cu128</code> · CUDA · RTX 3060 Laptop 6GB</p><p>RVC 核心：Applio（MIT，精简 vendor） · ContentVec · RMVPE · FAISS</p><p>人声分离：Demucs htdemucs · TTS：Edge / Windows SAPI</p><p>数据目录：<code>data/</code> · 输出：<code>data/jobs/</code></p></div></section>
+        <section class="panel"><div class="panel-head"><div>运行环境</div></div><div class="settings-body" id="aboutRuntime"><p>正在检测本机设备…</p></div></section>
         <section class="panel"><div class="panel-head"><div>接口</div></div><div class="settings-body api-list"><p><code>POST /api/convert</code> 离线转换</p><p><code>POST /api/separate</code> 人声分离</p><p><code>POST /api/tts</code> 文转声</p><p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p></div></section>
       </div>
       <section class="panel" id="authKeysPanel" hidden>
