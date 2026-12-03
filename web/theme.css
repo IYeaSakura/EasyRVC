@@ -395,3 +395,16 @@ body.node-mode .topbar, body.node-mode .app-shell, body.node-mode .footer { disp
   .node-current { grid-column: auto; }
   .node-big-row { flex-direction: column; }
 }
+
+.debug-log { max-height: 280px; margin: 0; padding: 10px; overflow: auto; border-radius: 4px; background: var(--console-bg); color: var(--console-text); font-family: var(--mono); font-size: 8px; line-height: 1.6; white-space: pre-wrap; }
+
+
+.node-upload { margin-top: 9px; }
+.node-upload-label { display: flex; justify-content: space-between; margin-bottom: 4px; color: var(--faint); font-family: var(--mono); font-size: 8px; }
+.node-progress.upload div { background: var(--secondary); }
+.node-recent-item { width: 100%; border: 1px solid var(--line-soft); text-align: left; color: var(--text); cursor: pointer; }
+.node-recent-item:hover { border-color: var(--accent); background: var(--accent-soft); }
+.node-recent-item strong { color: var(--text); font-family: var(--mono); font-size: 9px; font-weight: 500; }
+.node-dialog-meta { margin-bottom: 10px; color: var(--faint); font-family: var(--mono); font-size: 9px; }
+#nodeDialogAudio { width: 100%; margin-bottom: 10px; }
+.node-task-dialog .result-actions { margin-bottom: 14px; }

@@ -60,7 +60,7 @@
       <div class="node-grid">
         <section class="node-card node-connection"><div class="node-card-head">连接</div><div class="node-lines"><div><span>Relay</span><strong id="nodeRelayUrl">未配置</strong></div><div><span>本地</span><strong id="nodeLocalUrl">—</strong></div><div><span>Agent</span><strong id="nodeAgentId">—</strong></div><div><span>PID</span><strong id="nodePid">—</strong></div><div><span>心跳</span><strong id="nodeHeartbeat">—</strong></div></div></section>
         <section class="node-card node-quick"><div class="node-card-head">队列 / 模型</div><div class="node-big-row"><div><span>等待任务</span><strong id="nodeQueue">0</strong></div><div><span>可用模型</span><strong id="nodeModels">0</strong></div><div><span>状态</span><strong id="nodeWorkerState">—</strong></div></div></section>
-        <section class="node-card node-current"><div class="node-card-head">当前远端任务</div><div id="nodeCurrentEmpty" class="node-empty">空闲，等待 Relay 派发任务。</div><div id="nodeCurrent" hidden><div class="node-task-line"><span id="nodeTaskKind">—</span><code id="nodeTaskId">—</code><span id="nodeTaskStage">—</span></div><div class="node-task-meta" id="nodeTaskMeta"></div><div class="node-progress"><div id="nodeTaskFill"></div></div><div class="node-task-pct" id="nodeTaskPercent">0%</div><pre class="node-task-log" id="nodeTaskLogs">等待任务日志…</pre></div></section>
+        <section class="node-card node-current"><div class="node-card-head">当前远端任务</div><div id="nodeCurrentEmpty" class="node-empty">空闲，等待 Relay 派发任务。</div><div id="nodeCurrent" hidden><div class="node-task-line"><span id="nodeTaskKind">—</span><code id="nodeTaskId">—</code><span id="nodeTaskStage">—</span></div><div class="node-task-meta" id="nodeTaskMeta"></div><div class="node-progress"><div id="nodeTaskFill"></div></div><div class="node-task-pct" id="nodeTaskPercent">0%</div><div class="node-upload" id="nodeUpload" hidden><div class="node-upload-label"><span>上传结果</span><span id="nodeUploadPercent">0%</span></div><div class="node-progress upload"><div id="nodeUploadFill"></div></div></div><pre class="node-task-log" id="nodeTaskLogs">等待任务日志…</pre></div></section>
         <section class="node-card node-recent"><div class="node-card-head">最近任务</div><div id="nodeRecent" class="node-recent-list"><div class="node-empty">暂无任务</div></div></section>
       </div>
       <section class="node-card node-log-card"><div class="node-card-head">Agent 日志</div><pre class="node-agent-log" id="nodeLog">暂无 Agent 日志</pre><div class="node-error" id="nodeLastError"></div></section>
@@ -389,6 +389,11 @@
         </div>
       </section>
 
+      <section class="panel">
+        <div class="panel-head"><div>调试日志</div><div class="key-actions"><span class="panel-note" id="debugLevel">—</span><button class="text-btn" id="debugRefresh">刷新</button><a class="text-btn" href="/api/debug/logs/download" download>下载</a></div></div>
+        <div class="settings-body"><p class="muted">包含请求、任务、模型加载、分离和错误堆栈。设置 <code>EASYRVC_LOG_LEVEL=DEBUG</code> 可输出更详细日志。</p><pre class="debug-log" id="debugLog">点击刷新读取日志…</pre></div>
+      </section>
+
       <section class="panel"><div class="panel-head"><div>授权与致谢</div></div><div class="settings-body"><p>大肥鱼模型：FeiyuVoice-RVC v2，仅限个人非商业使用，详见 <code>models/feiyu/NOTICE.md</code>。</p><p>二次元模型：CC-BY-NC 4.0，角色/语音版权归原权利方，仅限非商业二次创作，详见 <code>models/anime/NOTICE.md</code>。</p><p>Demucs htdemucs 权重按上游研究/非商业条款使用。EasyRVC 应用代码 MIT。</p></div></section>
     </section>
   </main>
@@ -408,6 +413,17 @@
       <div class="login-error" id="loginError"></div>
     </form>
   </div>
+
+  <dialog class="modal node-task-dialog" id="nodeTaskDialog">
+    <div class="modal-head"><div><h2 id="nodeDialogTitle">远端任务</h2></div><button class="ghost-btn" id="nodeDialogClose">关闭</button></div>
+    <div class="modal-body">
+      <div class="node-dialog-meta" id="nodeDialogMeta"></div>
+      <audio id="nodeDialogAudio" controls preload="metadata"></audio>
+      <div class="result-actions"><a class="download-btn primary-download" id="nodeDialogDownload" download>下载 WAV</a><a class="download-btn" id="nodeDialogMp3" download>MP3</a></div>
+      <h4>任务日志</h4>
+      <pre class="job-log" id="nodeDialogLogs">—</pre>
+    </div>
+  </dialog>
 
   <dialog class="modal" id="jobDialog">
     <div class="modal-head"><div><h2 id="dialogTitle">任务详情</h2></div><button class="ghost-btn" id="closeDialog">关闭</button></div>

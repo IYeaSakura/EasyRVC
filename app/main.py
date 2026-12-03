@@ -28,6 +28,7 @@ from .auth import (
     AuthStore,
 )
 from .config import (
+    DATA_DIR,
     DEFAULT_MODEL_ID,
     JOB_DIR,
     MAX_MODEL_BYTES,
@@ -43,6 +44,7 @@ from .config import (
 from .db import Database
 from .engine import EngineError, RVCEngine
 from .jobs import JobManager
+from .logging_setup import LEVEL_NAME, LOG_PATH, LOGGER, tail as tail_log
 from .relay_node import RelayNode
 
 APP_VERSION = "1.0.0"
@@ -104,6 +106,7 @@ async def lifespan(app: FastAPI):
     global _db, _engine, _jobs, _realtime, _auth, _relay_node
     ensure_directories()
     _auth = AuthStore()
+    LOGGER.info("EasyRVC starting version=%s public=%s data=%s", APP_VERSION, _auth.enabled, DATA_DIR)
     _relay_node = RelayNode()
     try:
         if _relay_node.config.get("enabled"):
@@ -161,6 +164,8 @@ def _required_scope(request: Request) -> str:
     path = request.url.path
     if path.startswith("/api/auth/keys"):
         return "admin"
+    if path.startswith("/api/debug"):
+        return "admin"
     if path.startswith("/api/relay") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
     if path == "/api/models/import":
@@ -201,6 +206,26 @@ def _node_locked(request: Request) -> bool:
 
 
 @app.middleware("http")
+async def request_log_middleware(request: Request, call_next):
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        LOGGER.exception("request failed method=%s path=%s", request.method, request.url.path)
+        raise
+    elapsed = (time.perf_counter() - started) * 1000
+    LOGGER.debug(
+        "request method=%s path=%s status=%s duration_ms=%.1f ip=%s",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed,
+        request.client.host if request.client else "?",
+    )
+    return response
+
+
+@app.middleware("http")
 async def auth_middleware(request: Request, call_next):
     if _node_locked(request):
         return JSONResponse(
@@ -219,6 +244,7 @@ async def auth_middleware(request: Request, call_next):
         return await call_next(request)
     principal = _auth.authenticate(_request_token(request))
     if principal is None:
+        LOGGER.debug("auth denied method=%s path=%s ip=%s", request.method, path, request.client.host if request.client else "?")
         return JSONResponse(
             status_code=401,
             content={"detail": "需要登录或 API 密钥"},
@@ -237,6 +263,22 @@ async def auth_middleware(request: Request, call_next):
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/api/debug/logs")
+def debug_logs(lines: int = 300):
+    return {
+        "path": str(LOG_PATH),
+        "level": LEVEL_NAME,
+        "lines": tail_log(lines),
+    }
+
+
+@app.get("/api/debug/logs/download")
+def debug_logs_download():
+    if not LOG_PATH.is_file():
+        raise HTTPException(status_code=404, detail="日志文件尚未生成")
+    return FileResponse(LOG_PATH, media_type="text/plain; charset=utf-8", filename="easyrvc-debug.log")
 
 
 @app.get("/api/health")

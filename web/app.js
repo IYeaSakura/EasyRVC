@@ -113,7 +113,7 @@
     $$(".tab").forEach((tab) => tab.classList.toggle("is-active", tab.dataset.tab === name));
     $$(".tab-panel").forEach((panel) => panel.classList.toggle("is-active", panel.id === `tab-${name}`));
     if (name === "research") loadResearch();
-    if (name === "about") loadRelay(true);
+    if (name === "about") { loadRelay(true); loadDebugLogs(); }
     if (name === "tts") loadTtsVoices();
     if (history.replaceState) history.replaceState(null, "", `#${name}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -491,6 +491,24 @@
     $("#importModelBtn")?.addEventListener("click", importModel);
   }
 
+  /* ------------------------------------------------------------- debug log */
+  async function loadDebugLogs() {
+    const box = $("#debugLog");
+    if (!box) return;
+    try {
+      const data = await api("/api/debug/logs?lines=400");
+      $("#debugLevel").textContent = data.level || "INFO";
+      box.textContent = data.lines || "日志为空";
+      box.scrollTop = box.scrollHeight;
+    } catch (error) {
+      box.textContent = error.message;
+    }
+  }
+
+  function bindDebugLogs() {
+    $("#debugRefresh")?.addEventListener("click", loadDebugLogs);
+  }
+
   /* ------------------------------------------------------------- relay node */
   let relayPoll = null;
 
@@ -639,12 +657,58 @@
       const progress = Math.max(0, Math.min(1, Number(current.progress || 0)));
       $("#nodeTaskFill").style.width = `${Math.max(2, progress * 100)}%`;
       $("#nodeTaskPercent").textContent = `${Math.round(progress * 100)}%`;
+      const uploadTotal = Number(current.upload_total_bytes || 0);
+      const uploadProgress = Number(current.upload_progress || 0);
+      $("#nodeUpload").hidden = !uploadTotal;
+      if (uploadTotal) {
+        $("#nodeUploadFill").style.width = `${Math.max(2, uploadProgress * 100)}%`;
+        $("#nodeUploadPercent").textContent = `${Math.round(uploadProgress * 100)}%`;
+      }
       $("#nodeTaskLogs").textContent = nodeLogText(current.logs || []);
     }
     const recent = agent.recent_tasks || [];
     $("#nodeRecent").innerHTML = recent.length
-      ? recent.slice().reverse().map((task) => `<div class="node-recent-item"><div><strong>${escapeHtml(task.kind || "task")}</strong> <small>${escapeHtml(task.id || "")}</small><br><small>${escapeHtml(task.stage || "")}${task.error ? ` · ${escapeHtml(task.error)}` : ""}</small></div><small class="${task.status === "done" ? "ok" : "bad"}">${task.status === "done" ? "完成" : "失败"}</small></div>`).join("")
+      ? recent.slice().reverse().map((task) => `<button type="button" class="node-recent-item" data-node-job="${escapeHtml(task.local_job_id || "")}" data-node-audio="${escapeHtml(task.audio_url || "")}" data-node-title="${escapeHtml(`${task.kind || "task"} · ${task.id || ""}`)}"><div><strong>${escapeHtml(task.kind || "task")}</strong> <small>${escapeHtml(task.id || "")}</small><br><small>${escapeHtml(task.stage || "")}${task.error ? ` · ${escapeHtml(task.error)}` : ""}</small></div><small class="${task.status === "done" ? "ok" : "bad"}">${task.status === "done" ? "完成" : "失败"}</small></button>`).join("")
       : `<div class="node-empty">暂无任务</div>`;
+    $$("#nodeRecent [data-node-job]").forEach((button) => {
+      button.addEventListener("click", () => openNodeTask(button.dataset.nodeJob, button.dataset.nodeAudio, button.dataset.nodeTitle));
+    });
+  }
+
+  async function openNodeTask(jobId, audioUrl, title) {
+    const dialog = $("#nodeTaskDialog");
+    if (!dialog) return;
+    $("#nodeDialogTitle").textContent = title || "远端任务";
+    const localId = jobId || "";
+    const url = audioUrl || (localId ? `/api/jobs/${localId}/audio` : "");
+    $("#nodeDialogMeta").textContent = localId ? `本地任务 ${localId}` : "该任务没有可用的本地音频";
+    $("#nodeDialogAudio").src = url;
+    $("#nodeDialogDownload").href = url;
+    $("#nodeDialogDownload").hidden = !url;
+    $("#nodeDialogMp3").href = localId ? `/api/jobs/${localId}/audio?format=mp3` : "";
+    $("#nodeDialogMp3").hidden = !url;
+    $("#nodeDialogLogs").textContent = "读取日志…";
+    dialog.showModal();
+    if (!localId) return;
+    try {
+      const payload = await api(`/api/jobs/${localId}/logs`);
+      const entries = normalizeLogs(payload.logs);
+      $("#nodeDialogLogs").textContent = entries.length
+        ? entries.map((entry) => {
+            const stamp = entry.t ? new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
+            return `${stamp}  ${entry.stage || ""}  ${entry.message || ""}`;
+          }).join("\n")
+        : "暂无任务日志";
+    } catch (error) {
+      $("#nodeDialogLogs").textContent = error.message;
+    }
+  }
+
+  function bindNodeDialog() {
+    $("#nodeDialogClose")?.addEventListener("click", () => $("#nodeTaskDialog").close());
+    $("#nodeTaskDialog")?.addEventListener("click", (event) => {
+      if (event.target === $("#nodeTaskDialog")) $("#nodeTaskDialog").close();
+    });
   }
 
   async function exitNodeMode() {
@@ -2034,6 +2098,8 @@
     bindModelImport();
     bindRelay();
     bindNodeMode();
+    bindNodeDialog();
+    bindDebugLogs();
     bindControls();
     bindSeparation();
     bindFileInput();

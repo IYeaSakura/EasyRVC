@@ -22,6 +22,28 @@ import requests
 TERMINAL = {"done", "failed", "cancelled", "interrupted"}
 
 
+class _ProgressReader:
+    def __init__(self, handle, size: int, callback):
+        self.handle = handle
+        self.size = size
+        self.callback = callback
+
+    def read(self, amount: int = -1) -> bytes:
+        data = self.handle.read(amount)
+        if data:
+            self.callback(len(data))
+        return data
+
+    def __len__(self) -> int:
+        return self.size
+
+    def close(self) -> None:
+        self.handle.close()
+
+    def __getattr__(self, name):
+        return getattr(self.handle, name)
+
+
 class Agent:
     def __init__(
         self,
@@ -50,6 +72,9 @@ class Agent:
         self.queue_depth = 0
         self.models_count = 0
         self.recent_tasks: list[dict[str, Any]] = []
+        self._uploaded = 0
+        self._upload_total = 0
+        self._last_upload_log = 0.0
 
     def log(self, message: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
@@ -228,6 +253,7 @@ class Agent:
                 self.current_job = {
                     "id": relay_task["id"],
                     "kind": relay_task.get("kind"),
+                    "local_job_id": job.get("id"),
                     "stage": job.get("stage", "处理中"),
                     "progress": float(job.get("progress", 0) or 0),
                     "model_id": job.get("model_id"),
@@ -252,82 +278,109 @@ class Agent:
                 return job
             time.sleep(0.8)
 
+    def _upload_progress(self, uploaded: int) -> None:
+        if not self.current_job:
+            return
+        total = max(1, self._upload_total)
+        pct = min(1.0, uploaded / total)
+        self.current_job.update(
+            {
+                "stage": f"上传结果 {round(pct * 100)}%",
+                "upload_progress": round(pct, 4),
+                "uploaded_bytes": uploaded,
+                "upload_total_bytes": total,
+            }
+        )
+        now = time.time()
+        if now - self._last_upload_log > 0.25 or uploaded >= total:
+            self._last_upload_log = now
+            self.write_status("uploading")
+
+    def _download(self, url: str, target: Path) -> None:
+        with self.session.get(url, headers=self.local_headers, stream=True, timeout=120) as response:
+            response.raise_for_status()
+            with target.open("wb") as handle:
+                for block in response.iter_content(1024 * 1024):
+                    if block:
+                        handle.write(block)
+
     def upload_result(self, relay_task: dict[str, Any], job: dict[str, Any]) -> None:
         job_id = job["id"]
-        if relay_task.get("kind") == "separate":
-            files: list[tuple[str, tuple[str, bytes, str]]] = []
-            for stem in job.get("stems") or []:
-                response = self.session.get(
-                    self.local + stem["url"], headers=self.local_headers, timeout=120
-                )
-                response.raise_for_status()
-                name = f"{stem.get('name', 'stem')}.wav"
-                files.append(("stems", (name, response.content, "audio/wav")))
-            form = {
-                "metrics": json.dumps(job.get("metrics") or {}, ensure_ascii=False),
-                "elapsed": str((job.get("metrics") or {}).get("separation_s", 0)),
-                "input_duration": str(job.get("input_duration", 0) or 0),
-            }
-            result = self.session.post(
-                f"{self.relay}/agent/jobs/{relay_task['id']}/complete",
-                files=files,
-                data=form,
-                timeout=300,
-            )
-            if not result.ok:
-                raise RuntimeError(f"relay complete failed: {result.status_code} {result.text[:300]}")
-            self.log(f"uploaded {relay_task['id']}")
-            return
-        files: list[tuple[str, tuple[str, bytes, str]]] = []
-        response = self.session.get(
-            f"{self.local}/api/jobs/{job_id}/audio",
-            headers=self.local_headers,
-            timeout=120,
-        )
-        response.raise_for_status()
-        files.append(("file", ("output.wav", response.content, "audio/wav")))
-        try:
-            mp3 = self.session.get(
-                f"{self.local}/api/jobs/{job_id}/audio",
-                params={"format": "mp3"},
-                headers=self.local_headers,
-                timeout=120,
-            )
-            if mp3.ok:
-                files.append(("mp3", ("output.mp3", mp3.content, "audio/mpeg")))
-        except Exception:
-            pass
-        for segment in job.get("segments") or []:
-            try:
-                audio = self.session.get(
-                    self.local + (segment.get("url") or segment.get("audio_url")),
-                    headers=self.local_headers,
-                    timeout=120,
-                )
-                if audio.ok:
-                    files.append(
-                        (
-                            "segments",
-                            (f"segment-{int(segment['index']):03d}.wav", audio.content, "audio/wav"),
+        with tempfile.TemporaryDirectory(prefix="easyrvc-upload-") as tmpdir:
+            root = Path(tmpdir)
+            entries: list[tuple[str, str, Path, str]] = []
+            if relay_task.get("kind") == "separate":
+                for stem in job.get("stems") or []:
+                    name = f"{stem.get('name', 'stem')}.wav"
+                    path = root / name
+                    self._download(self.local + stem["url"], path)
+                    entries.append(("stems", name, path, "audio/wav"))
+            else:
+                wav = root / "output.wav"
+                self._download(f"{self.local}/api/jobs/{job_id}/audio", wav)
+                entries.append(("file", wav.name, wav, "audio/wav"))
+                try:
+                    mp3 = root / "output.mp3"
+                    self._download(f"{self.local}/api/jobs/{job_id}/audio?format=mp3", mp3)
+                    entries.append(("mp3", mp3.name, mp3, "audio/mpeg"))
+                except Exception:
+                    pass
+                for segment in job.get("segments") or []:
+                    try:
+                        name = f"segment-{int(segment['index']):03d}.wav"
+                        path = root / name
+                        self._download(
+                            self.local + (segment.get("url") or segment.get("audio_url")), path
                         )
-                    )
-            except Exception:
-                continue
-        metrics = job.get("metrics") or {}
-        form = {
-            "metrics": json.dumps(metrics, ensure_ascii=False),
-            "elapsed": str(metrics.get("total_s", job.get("elapsed", 0)) or 0),
-            "input_duration": str(job.get("input_duration", 0) or 0),
-        }
-        result = self.session.post(
-            f"{self.relay}/agent/jobs/{relay_task['id']}/complete",
-            files=files,
-            data=form,
-            timeout=300,
-        )
-        if not result.ok:
-            raise RuntimeError(f"relay complete failed: {result.status_code} {result.text[:300]}")
-        self.log(f"uploaded {relay_task['id']}")
+                        entries.append(("segments", name, path, "audio/wav"))
+                    except Exception:
+                        continue
+            self._uploaded = 0
+            self._upload_total = sum(path.stat().st_size for _, _, path, _ in entries)
+            self._last_upload_log = 0.0
+            self.current_job = self.current_job or {}
+            self.current_job.update(
+                {
+                    "stage": "上传结果 0%",
+                    "upload_progress": 0.0,
+                    "uploaded_bytes": 0,
+                    "upload_total_bytes": self._upload_total,
+                }
+            )
+            self.write_status("uploading")
+            handles = []
+            files = []
+            try:
+                for field, name, path, mime in entries:
+                    handle = path.open("rb")
+                    handles.append(handle)
+                    reader = _ProgressReader(handle, path.stat().st_size, self._upload_progress)
+                    files.append((field, (name, reader, mime)))
+                metrics = job.get("metrics") or {}
+                form = {
+                    "metrics": json.dumps(metrics, ensure_ascii=False),
+                    "elapsed": str(metrics.get("total_s", metrics.get("separation_s", job.get("elapsed", 0))) or 0),
+                    "input_duration": str(job.get("input_duration", 0) or 0),
+                }
+                result = self.session.post(
+                    f"{self.relay}/agent/jobs/{relay_task['id']}/complete",
+                    files=files,
+                    data=form,
+                    timeout=300,
+                )
+                if not result.ok:
+                    raise RuntimeError(f"relay complete failed: {result.status_code} {result.text[:300]}")
+            finally:
+                for handle in handles:
+                    try:
+                        handle.close()
+                    except Exception:
+                        pass
+            if self.current_job:
+                self.current_job["upload_progress"] = 1.0
+                self.current_job["stage"] = "上传完成"
+                self.write_status("uploading")
+            self.log(f"uploaded {relay_task['id']} ({self._upload_total} bytes)")
 
     def handle(self, task: dict[str, Any]) -> None:
         self.log(f"got {task['id']} ({task.get('kind')})")
@@ -341,6 +394,10 @@ class Agent:
         self.write_status("working")
         try:
             local_job = self.run_local(task)
+            if self.current_job is not None:
+                self.current_job["local_job_id"] = local_job.get("id")
+                self.current_job["model_id"] = local_job.get("model_id")
+                self.current_job["input_name"] = local_job.get("input_name")
             job = self.wait_local(local_job, task)
             if job.get("status") == "done":
                 self.current_job["stage"] = "上传结果"
@@ -360,6 +417,17 @@ class Agent:
                     "progress": finished.get("progress", 0),
                     "status": "failed" if self.last_error else "done",
                     "error": self.last_error,
+                    "local_job_id": finished.get("local_job_id"),
+                    "model_id": finished.get("model_id"),
+                    "input_name": finished.get("input_name"),
+                    "upload_progress": finished.get("upload_progress", 0),
+                    "uploaded_bytes": finished.get("uploaded_bytes", 0),
+                    "upload_total_bytes": finished.get("upload_total_bytes", 0),
+                    "audio_url": (
+                        f"/api/jobs/{finished.get('local_job_id')}/audio"
+                        if finished.get("local_job_id") and not self.last_error
+                        else ""
+                    ),
                     "finished_at": time.time(),
                 }
             )

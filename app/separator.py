@@ -24,6 +24,7 @@ from typing import Callable
 import numpy as np
 
 from . import audio as audio_io
+from .logging_setup import LOGGER
 
 ProgressFn = Callable[[float, str], None]
 CancelFn = Callable[[], bool]
@@ -103,6 +104,7 @@ def _run_demucs(
     env.setdefault("HF_HUB_OFFLINE", "1")
     env.setdefault("TRANSFORMERS_OFFLINE", "1")
     env.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+    LOGGER.debug("demucs command=%s", " ".join(command))
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,

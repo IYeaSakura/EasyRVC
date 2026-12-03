@@ -16,6 +16,7 @@ import numpy as np
 
 from . import audio as audio_io
 from . import separator
+from .logging_setup import LOGGER
 from .config import (
     BASE_ASSETS,
     MAX_DURATION_SECONDS,
@@ -459,6 +460,12 @@ class RVCEngine:
         if request.f0_method == "rmvpe" and not base_asset_status()["rmvpe"]["ready"]:
             request.f0_method = "yin"
 
+        LOGGER.debug(
+            "convert start model=%s device=%s f0=%s pitch=%s index=%.2f protect=%.2f rms=%.2f segment=%s/%s",
+            request.model_id, request.device, request.f0_device, request.pitch,
+            request.index_rate, request.protect, request.rms_mix,
+            request.segment_seconds, request.segment_action,
+        )
         self._check_cancel(cancel)
         loaded, load_seconds = self.ensure_loaded(
             request.model_id, request.device, request.f0_device, progress

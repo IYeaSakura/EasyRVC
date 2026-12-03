@@ -691,7 +691,8 @@ RELAY_API_KEYS=relay_key_1,relay_key_2
 设置页勾选 **算力节点模式** 并保存后，WebUI 会切换成专用的节点面板：
 
 - 隐藏转换、TTS、分离、历史等手动操作；
-- 只显示 Relay 连接、Agent 心跳、队列、当前远端任务、进度、日志和最近任务；
+- 只显示 Relay 连接、Agent 心跳、队列、当前远端任务、转换/上传进度、日志和最近任务；
+- 最近任务可点开试听、下载 WAV/MP3、查看该本地任务日志；
 - 手动调用转换/TTS/分离/模型导入等本地接口会被拒绝（HTTP 423），只有内置 Agent 携带内部令牌可以执行；
 - 顶部提供“退出节点模式”，退出后恢复正常 WebUI。
 
@@ -846,6 +847,30 @@ DELETE /api/history
 
 SQLite：`data/easyrvc.db`，一次 run 一行 CSV。
 
+### DEBUG 排障日志
+
+```powershell
+$env:EASYRVC_LOG_LEVEL = "DEBUG"
+.\scripts\run.ps1
+```
+
+日志文件：`data/easyrvc.log`（自动轮转，最多 3 份）。记录：
+
+- HTTP 方法、路径、状态码、耗时、来源 IP
+- 任务创建、阶段切换、参数、模型加载、分段、失败堆栈
+- Demucs 命令与分离流程
+- 模型导入、Relay 配置与 Agent 启停
+
+查看：
+
+- **关于 → 调试日志**（刷新 / 下载）
+- `GET /api/debug/logs?lines=400`
+- `GET /api/debug/logs/download`
+
+公网模式下这些接口需要管理员权限。
+
+Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`。
+
 ---
 
 ## 配置项速查
@@ -863,6 +888,7 @@ SQLite：`data/easyrvc.db`，一次 run 一行 CSV。
 | `EASYRVC_MAX_UPLOAD_MB` | `80` | 上传上限 |
 | `EASYRVC_MAX_DURATION` | `600` | 音频时长上限 |
 | `EASYRVC_ENABLE_REALTIME` | `0` | 仅实验用；UI 已移除 |
+| `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` 输出详细排障日志 |
 | `TORCH_HOME` | `./.cache/torch` | Demucs 缓存 |
 
 ### Relay
@@ -874,6 +900,7 @@ SQLite：`data/easyrvc.db`，一次 run 一行 CSV。
 | `RELAY_PUBLIC_URL` | 对外 URL |
 | `RELAY_DATA` | SQLite 与任务文件目录 |
 | `RELAY_MAX_UPLOAD_MB` | 上传上限 |
+| `RELAY_LOG_LEVEL` | `INFO` / `DEBUG`，写入 relay.log |
 | `RELAY_CORS_ORIGINS` | 可选，逗号分隔 |
 
 ### 本地 Agent

@@ -14,6 +14,7 @@ from . import audio as audio_io
 from .audio import AudioError, encode_mp3, probe_audio
 from .config import JOB_DIR, ModelState
 from .db import Database
+from .logging_setup import LOGGER
 from .engine import (
     ConversionCancelled,
     ConversionRequest,
@@ -59,6 +60,7 @@ class JobManager:
             )
             if len(entries) > 400:
                 del entries[:-400]
+        LOGGER.debug("job=%s stage=%s %s", job_id, stage, message)
         try:
             self.db.update(job_id, logs=list(entries))
         except Exception:

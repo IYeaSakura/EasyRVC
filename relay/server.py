@@ -23,6 +23,7 @@ from .config import (
     ensure_directories,
 )
 from .store import RelayStore
+from .logging_setup import LOGGER
 
 APP_VERSION = "1.0.0"
 _store: RelayStore | None = None
@@ -110,6 +111,24 @@ def public_job(job: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+@app.middleware("http")
+async def relay_request_log(request: Request, call_next):
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        LOGGER.exception("relay request failed method=%s path=%s", request.method, request.url.path)
+        raise
+    LOGGER.debug(
+        "relay request method=%s path=%s status=%s duration_ms=%.1f",
+        request.method,
+        request.url.path,
+        response.status_code,
+        (time.perf_counter() - started) * 1000,
+    )
+    return response
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "version": APP_VERSION}
@@ -159,6 +178,7 @@ async def separate(
     if total < 1024:
         target.unlink(missing_ok=True)
         raise HTTPException(status_code=422, detail="上传文件为空或过小")
+    LOGGER.debug("relay create kind=separate id=%s bytes=%s device=%s", job_id, total, device)
     job = store().create(
         {
             "id": job_id,
@@ -233,6 +253,7 @@ async def convert(
         "segment_action": segment_action,
         "model_id": model_id,
     }
+    LOGGER.debug("relay create kind=convert id=%s bytes=%s model=%s", job_id, total, model_id)
     job = store().create(
         {
             "id": job_id,
@@ -395,6 +416,7 @@ def agent_poll(request: Request, wait: int = 20):
     while True:
         job = store().claim(agent_id)
         if job:
+            LOGGER.debug("relay claim agent=%s job=%s kind=%s", agent_id, job.get("id"), job.get("kind"))
             task = public_job(job)
             task["kind"] = job["kind"]
             task["input_url"] = f"/agent/jobs/{job['id']}/input" if job.get("input_path") else ""

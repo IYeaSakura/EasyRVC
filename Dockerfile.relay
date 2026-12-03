@@ -11,7 +11,7 @@ COPY requirements-relay.txt .
 RUN pip install --no-cache-dir -r requirements-relay.txt
 
 # Relay only: no WebUI, no PyTorch, no RVC model, no audio stack.
-COPY relay/__init__.py relay/config.py relay/server.py relay/store.py ./relay/
+COPY relay/__init__.py relay/config.py relay/logging_setup.py relay/server.py relay/store.py ./relay/
 
 RUN mkdir -p /data
 VOLUME ["/data"]

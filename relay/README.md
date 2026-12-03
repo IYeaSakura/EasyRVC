@@ -92,3 +92,4 @@ POST /agent/jobs/{id}/fail
 - `RELAY_API_KEYS` is a comma-separated list.
 - Jobs claimed by an agent are requeued after 5 minutes without progress.
 - For multi-tenant quotas, put an API gateway in front or extend the store.
+- `RELAY_LOG_LEVEL=DEBUG` writes detailed request/task traces to `RELAY_DATA/relay.log`.
