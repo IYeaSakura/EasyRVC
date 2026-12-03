@@ -2,7 +2,9 @@
 
 **大肥鱼声音实验室** · 一个带 WebUI 的本地 RVC 声音工具，PyTorch + FastAPI 驱动。
 
-> 仓库：<https://gitee.com/IYeaSakura/ez-rvc>
+> GitHub 主仓库：<https://github.com/IYeaSakura/EasyRVC>
+>
+> Gitee 镜像：<https://gitee.com/IYeaSakura/ez-rvc>
 
 上传人声、整首歌，或者直接打字 / 对着麦克风说话，把声音变成 **大肥鱼（FeiyuVoice-RVC v2）**。所有推理在本机完成；每次任务都会记录耗时、RTF、F0/推理拆分、峰值显存等数据，适合做性能对比和实验记录。
 
