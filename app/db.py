@@ -11,7 +11,7 @@ from typing import Any, Iterable
 
 from .config import DATA_DIR, DB_PATH, ensure_directories
 
-JSON_FIELDS = {"params", "metrics", "runs"}
+JSON_FIELDS = {"params", "metrics", "runs", "logs"}
 ALLOWED_FIELDS = {
     "updated_at",
     "status",
@@ -29,6 +29,7 @@ ALLOWED_FIELDS = {
     "params",
     "metrics",
     "runs",
+    "logs",
     "error",
     "elapsed",
 }
@@ -53,6 +54,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     params         TEXT NOT NULL DEFAULT '{}',
     metrics        TEXT NOT NULL DEFAULT '{}',
     runs           TEXT NOT NULL DEFAULT '[]',
+    logs           TEXT NOT NULL DEFAULT '[]',
     error          TEXT NOT NULL DEFAULT '',
     elapsed        REAL NOT NULL DEFAULT 0
 );
@@ -77,6 +79,7 @@ def _decode(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     data.setdefault("metrics", {})
     data.setdefault("params", {})
     data.setdefault("runs", [])
+    data.setdefault("logs", [])
     return data
 
 
@@ -92,6 +95,9 @@ class Database:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(SCHEMA)
+            columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(jobs)").fetchall()}
+            if "logs" not in columns:
+                self._conn.execute("ALTER TABLE jobs ADD COLUMN logs TEXT NOT NULL DEFAULT '[]'")
             self._conn.commit()
 
     def close(self) -> None:
@@ -119,6 +125,7 @@ class Database:
             "params": json.dumps(job.get("params", {}), ensure_ascii=False),
             "metrics": json.dumps(job.get("metrics", {}), ensure_ascii=False),
             "runs": json.dumps(job.get("runs", []), ensure_ascii=False),
+            "logs": json.dumps(job.get("logs", []), ensure_ascii=False),
             "error": "",
             "elapsed": 0.0,
         }

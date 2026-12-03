@@ -1,0 +1,14 @@
+{
+  "name": "EasyRVC 声音工作台",
+  "short_name": "EasyRVC",
+  "description": "本地 RVC 声音转换、分离与 TTS 工作台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f0e7",
+  "theme_color": "#f4f0e7",
+  "icons": [
+    { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

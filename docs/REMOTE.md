@@ -22,7 +22,7 @@ $env:EASYRVC_COOKIE_SECURE="auto"   # HTTPS 自动启用 Secure cookie
 
 公网模式如果没有设置 `EASYRVC_ADMIN_PASSWORD`，服务会拒绝启动，避免裸露 API。
 
-打开 WebUI 会先出现登录页，输入管理员密码。登录后可在 **设置 → API 密钥** 生成密钥；密钥只显示一次。
+打开 WebUI 会先出现登录页，输入管理员密码。登录后可在 **关于 → API 密钥** 生成密钥；密钥只显示一次。
 
 也可以命令行生成：
 

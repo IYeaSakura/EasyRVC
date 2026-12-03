@@ -133,6 +133,7 @@
       const system = await api("/api/system");
       state.system = system;
       state.models = Object.values(system.models || {});
+      if ($("#aboutVersion")) $("#aboutVersion").textContent = `v${system.version || "1.0.0"}`;
       renderSystem();
       if (showToast) toast("模型状态已刷新", "success");
     } catch (error) {
@@ -1042,7 +1043,9 @@
     $("#progressPercent").textContent = fmt.pct(progress);
     $("#progressStage").textContent = job.stage || "处理中…";
     $("#elapsed").textContent = fmt.clock(job.elapsed || (Date.now() - state.startedAt) / 1000);
-    if (job.stage && job.stage !== state.lastStage) {
+    if (Array.isArray(job.logs) && job.logs.length) {
+      renderServerLogs(job.logs);
+    } else if (job.stage && job.stage !== state.lastStage) {
       addLog(job.stage);
       state.lastStage = job.stage;
     }
@@ -1071,12 +1074,24 @@
     if (progress >= 1) $("#progressTitle").textContent = "转换完成";
   }
 
+  function renderServerLogs(logs) {
+    const lines = $("#consoleLines");
+    if (!lines) return;
+    lines.innerHTML = logs.map((entry) => {
+      const stamp = entry.t ? new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
+      const level = entry.level && entry.level !== "info" ? ` log-${entry.level}` : "";
+      return `<div><time>${stamp}</time><em>${escapeHtml(entry.stage || "")}</em><span class="${level.trim()}">${escapeHtml(entry.message || "")}</span></div>`;
+    }).join("");
+    lines.scrollTop = lines.scrollHeight;
+  }
+
   function addLog(message) {
     if (!message) return;
     state.logs.push(message);
     if (state.logs.length > 60) state.logs.shift();
     const lines = $("#consoleLines");
-    lines.innerHTML = state.logs.map((line) => `<div>${escapeHtml(line)}</div>`).join("");
+    if (!lines) return;
+    lines.innerHTML = state.logs.map((line) => `<div><time>--:--:--</time><em>local</em><span>${escapeHtml(line)}</span></div>`).join("");
     lines.scrollTop = lines.scrollHeight;
   }
 
@@ -1657,6 +1672,11 @@
         <div class="detail-grid">${details.map(([k, v]) => `<div class="detail-item"><span>${escapeHtml(k)}</span><strong>${escapeHtml(v ?? "—")}</strong></div>`).join("")}</div>
         <h4>参数</h4>
         <pre>${escapeHtml(JSON.stringify(params, null, 2))}</pre>
+        <h4>运行日志</h4>
+        <div class="job-log">${(job.logs || []).map((entry) => {
+          const stamp = entry.t ? new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false }) : "--:--:--";
+          return `<div class="${entry.level === "error" ? "log-error" : ""}"><span class="log-time">${stamp}</span> <span class="log-stage">${escapeHtml(entry.stage || "")}</span> ${escapeHtml(entry.message || "")}</div>`;
+        }).join("") || "—"}</div>
         <h4>指标</h4>
         <pre>${escapeHtml(JSON.stringify(m, null, 2))}</pre>
         ${job.status === "done" ? `<div style="display:flex;gap:8px;margin-top:14px"><a class="download-btn primary-download" href="/api/jobs/${job.id}/audio">下载 WAV</a><a class="download-btn" href="/api/jobs/${job.id}/audio?format=mp3">MP3</a></div>` : ""}

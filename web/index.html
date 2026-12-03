@@ -3,22 +3,28 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#0b0f14" />
-  <title>EasyRVC · 声音转换</title>
+  <meta name="theme-color" content="#f4f0e7" />
+  <meta name="description" content="EasyRVC：本地 RVC 声音转换、人声分离与 TTS 工作台。" />
+  <meta name="color-scheme" content="light" />
+  <title>EasyRVC · 声音工作台</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png" />
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
+  <link rel="manifest" href="/static/site.webmanifest" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="EasyRVC">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 44 44" fill="none">
-          <path d="M8.5 22c0-6.2 5-10.7 11.5-10.7 4.7 0 8.2 2.3 10.3 5.5L36 13.6v16.8l-5.7-3.2C28.2 30.4 24.7 32.7 20 32.7 13.5 32.7 8.5 28.2 8.5 22Z" stroke="currentColor" stroke-width="1.8"/>
-          <circle cx="18" cy="20.5" r="1.6" fill="currentColor"/>
-          <path d="M12 26c2.8 1.8 5.5 2.5 8.2 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          <rect x="4" y="8" width="36" height="28" rx="3" fill="currentColor" opacity=".14"/>
+          <circle cx="16" cy="22" r="5.4" stroke="currentColor" stroke-width="2.2"/>
+          <circle cx="28" cy="22" r="5.4" stroke="currentColor" stroke-width="2.2"/>
+          <path d="M21.4 22h1.2M8 31h28" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
         </svg>
       </span>
-      <span class="brand-type"><strong>EasyRVC</strong><small>本地声音工具</small></span>
+      <span class="brand-type"><strong>EasyRVC</strong><small>声音工作台</small></span>
     </a>
 
     <nav class="tabs" aria-label="主导航">
@@ -26,7 +32,7 @@
       <button class="tab" data-tab="separate">人声分离</button>
       <button class="tab" data-tab="tts">TTS</button>
       <button class="tab" data-tab="research">记录 <span class="tab-count" id="tabCount">0</span></button>
-      <button class="tab" data-tab="about">设置</button>
+      <button class="tab" data-tab="about">关于</button>
     </nav>
 
     <div class="top-actions">
@@ -285,14 +291,30 @@
 
     <!-- ============================ SETTINGS ============================ -->
     <section class="tab-panel" id="tab-about">
-      <div class="page-head"><div><h1>设置</h1><p>模型、运行环境、接口与授权说明。</p></div></div>
+      <div class="page-head"><div><h1>关于</h1><p>项目信息、仓库地址、运行环境、接口与授权说明。</p></div></div>
+      <section class="panel about-panel">
+        <div class="about-intro">
+          <div>
+            <div class="about-kicker">PERSONAL AUDIO WORKBENCH</div>
+            <h2>EasyRVC <span id="aboutVersion">v1.0.0</span></h2>
+            <p>本地运行的 RVC 声音转换、人声分离与 TTS 工作台。模型、推理和文件都留在自己的机器上。</p>
+          </div>
+          <div class="about-links">
+            <a href="https://sakurain.net" target="_blank" rel="noreferrer"><strong>sakurain.net</strong><span>作者 · 项目主页</span></a>
+            <a href="https://github.com/IYeaSakura/EasyRVC" target="_blank" rel="noreferrer"><strong>GitHub</strong><span>主仓库 · IYeaSakura/EasyRVC</span></a>
+            <a href="https://gitee.com/IYeaSakura/ez-rvc" target="_blank" rel="noreferrer"><strong>Gitee</strong><span>国内镜像 · IYeaSakura/ez-rvc</span></a>
+          </div>
+        </div>
+        <div class="about-meta"><span>作者：IYeaSakura</span><span>应用代码：MIT</span><span>模型授权见下方说明</span></div>
+      </section>
+
       <section class="panel">
         <div class="panel-head"><div>模型库</div><span class="panel-note">LOCAL VOICES</span></div>
         <div class="model-library" id="modelLibrary"></div>
       </section>
       <div class="settings-grid">
-        <section class="panel"><div class="panel-head"><div>运行环境</div></div><div class="settings-body"><p>PyTorch <code>2.11.0+cu128</code> · CUDA · RTX 3060 Laptop 6GB</p><p>RVC 核心：Applio（MIT，精简 vendor） · ContentVec · RMVPE · FAISS</p><p>人声分离：Demucs htdemucs · TTS：Edge / Windows SAPI · 实时音频：PortAudio</p><p>数据目录：<code>data/</code> · 输出：<code>data/jobs/</code></p></div></section>
-        <section class="panel"><div class="panel-head"><div>接口</div></div><div class="settings-body api-list"><p><code>POST /api/convert</code> 离线转换</p><p><code>POST /api/tts</code> 文转声</p><p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p></div></section>
+        <section class="panel"><div class="panel-head"><div>运行环境</div></div><div class="settings-body"><p>PyTorch <code>2.11.0+cu128</code> · CUDA · RTX 3060 Laptop 6GB</p><p>RVC 核心：Applio（MIT，精简 vendor） · ContentVec · RMVPE · FAISS</p><p>人声分离：Demucs htdemucs · TTS：Edge / Windows SAPI</p><p>数据目录：<code>data/</code> · 输出：<code>data/jobs/</code></p></div></section>
+        <section class="panel"><div class="panel-head"><div>接口</div></div><div class="settings-body api-list"><p><code>POST /api/convert</code> 离线转换</p><p><code>POST /api/separate</code> 人声分离</p><p><code>POST /api/tts</code> 文转声</p><p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p></div></section>
       </div>
       <section class="panel" id="authKeysPanel" hidden>
         <div class="panel-head"><div>API 密钥</div><div class="key-actions"><button class="text-btn" id="createKey">生成密钥</button><button class="text-btn" id="logoutButton">退出登录</button></div></div>
@@ -308,13 +330,13 @@
     </section>
   </main>
 
-  <footer class="footer"><span>EasyRVC · 本地运行</span><span id="footerGpu">—</span></footer>
+  <footer class="footer"><span>EasyRVC · by <a href="https://sakurain.net" target="_blank" rel="noreferrer">IYeaSakura</a> · <a href="https://sakurain.net" target="_blank" rel="noreferrer">sakurain.net</a></span><span id="footerGpu">—</span></footer>
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
   <div class="login-screen" id="loginScreen" hidden>
     <form class="login-card" id="loginForm">
       <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 44 44" fill="none"><path d="M8.5 22c0-6.2 5-10.7 11.5-10.7 4.7 0 8.2 2.3 10.3 5.5L36 13.6v16.8l-5.7-3.2C28.2 30.4 24.7 32.7 20 32.7 13.5 32.7 8.5 28.2 8.5 22Z" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="20.5" r="1.6" fill="currentColor"/><path d="M12 26c2.8 1.8 5.5 2.5 8.2 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <svg viewBox="0 0 44 44" fill="none"><rect x="4" y="8" width="36" height="28" rx="3" fill="currentColor" opacity=".14"/><circle cx="16" cy="22" r="5.4" stroke="currentColor" stroke-width="2.2"/><circle cx="28" cy="22" r="5.4" stroke="currentColor" stroke-width="2.2"/><path d="M21.4 22h1.2M8 31h28" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </div>
       <h2>登录 EasyRVC</h2>
       <p>公网模式已启用，输入管理员密码。</p>
@@ -329,6 +351,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

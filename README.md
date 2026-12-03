@@ -5,6 +5,8 @@
 > GitHub 主仓库：<https://github.com/IYeaSakura/EasyRVC>
 >
 > Gitee 镜像：<https://gitee.com/IYeaSakura/ez-rvc>
+>
+> 作者主页：<https://sakurain.net>
 
 上传人声、整首歌，或者直接打字 / 对着麦克风说话，把声音变成 **大肥鱼（FeiyuVoice-RVC v2）**。所有推理在本机完成；每次任务都会记录耗时、RTF、F0/推理拆分、峰值显存等数据，适合做性能对比和实验记录。
 
@@ -210,6 +212,8 @@ RTX 3060 Laptop 6GB 实测：
 
 CSV：`GET /api/history.csv`，一次 run 一行。
 
+每个任务还保留结构化运行日志（时间、阶段、耗时、消息、级别），可通过 `GET /api/jobs/{id}/logs` 获取，或在 WebUI 的进度区/任务详情里查看；CSV 额外包含 `log_count` 和 `last_log`。
+
 ## API
 
 ### 离线转换
@@ -321,7 +325,7 @@ RVC 推理核心：Applio MIT（见 `vendor/LICENSE-Applio.txt`）。
 
 EasyRVC 提供两种远程方式，详见 [docs/REMOTE.md](docs/REMOTE.md)：
 
-1. **公网 EasyRVC**：设置 `EASYRVC_PUBLIC=1` 和 `EASYRVC_ADMIN_PASSWORD`，WebUI 登录后可在「设置 → API 密钥」生成 `ezrvc_...` 密钥；整个 `/api` 都支持用 `Authorization: Bearer` 调用。
+1. **公网 EasyRVC**：设置 `EASYRVC_PUBLIC=1` 和 `EASYRVC_ADMIN_PASSWORD`，WebUI 登录后可在「关于 → API 密钥」生成 `ezrvc_...` 密钥；整个 `/api` 都支持用 `Authorization: Bearer` 调用。
 2. **本地 + 公网 Relay**：公网运行 `relay.server`，本地运行 `relay.agent` 主动轮询。Relay 对外提供 `/api/convert`、`/api/tts`、`/api/jobs/...`，本地不需要开放入站端口。
 
 ```powershell

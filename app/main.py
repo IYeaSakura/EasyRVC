@@ -664,6 +664,14 @@ def cancel_job(job_id: str):
     return {"ok": True}
 
 
+@app.get("/api/jobs/{job_id}/logs")
+def job_logs(job_id: str):
+    job = db().get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return {"logs": job.get("logs") or []}
+
+
 @app.get("/api/jobs/{job_id}/input")
 def job_input(job_id: str):
     job = db().get(job_id)
@@ -772,6 +780,8 @@ def history_csv():
             "protect",
             "rms_mix",
             "f0_method",
+            "log_count",
+            "last_log",
         ]
     )
     for job in records:
@@ -803,6 +813,8 @@ def history_csv():
                     params.get("protect"),
                     params.get("rms_mix"),
                     params.get("f0_method"),
+                    len(job.get("logs") or []),
+                    ((job.get("logs") or [{}])[-1] or {}).get("message", ""),
                 ]
             )
     response = StreamingResponse(

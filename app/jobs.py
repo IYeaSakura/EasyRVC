@@ -38,7 +38,31 @@ class JobManager:
         )
         self._stopping = False
         self._last_progress: dict[str, tuple[str, float, float]] = {}
+        self._logs: dict[str, list[dict[str, Any]]] = {}
+        self._started: dict[str, float] = {}
         self._worker.start()
+
+    # ------------------------------------------------------------------ log
+    def _log(self, job_id: str, message: str, stage: str = "", level: str = "info") -> None:
+        """Append a structured, timestamped line for the research console."""
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with self._lock:
+            entries = self._logs.setdefault(job_id, [])
+            entries.append(
+                {
+                    "t": now,
+                    "elapsed_s": round(time.perf_counter() - self._started.get(job_id, time.perf_counter()), 4),
+                    "stage": stage,
+                    "level": level,
+                    "message": message,
+                }
+            )
+            if len(entries) > 400:
+                del entries[:-400]
+        try:
+            self.db.update(job_id, logs=list(entries))
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ queue
     def create(
@@ -98,6 +122,19 @@ class JobManager:
                 "params": params,
             }
         )
+        self._logs[job_id] = []
+        self._started[job_id] = time.perf_counter()
+        self._log(
+            job_id,
+            f"任务创建 · {Path(input_name).name} · {model.manifest.get('name', model.id)} · {device.upper()} / F0 {f0_device.upper()}",
+            stage="queued",
+        )
+        if extra_params and extra_params.get("source") == "tts":
+            self._log(
+                job_id,
+                f"TTS 基础语音 · {extra_params.get('tts_engine', '?')} / {extra_params.get('tts_voice', '?')} · 合成 {extra_params.get('tts_synth_s', '?')}s",
+                stage="tts",
+            )
         self._queue.put(job_id)
         return job
 
@@ -159,6 +196,7 @@ class JobManager:
             stage=detail,
             progress=max(0.0, min(1.0, fraction)),
         )
+        self._log(job_id, detail, stage=stage)
 
     def _process(self, job: dict[str, Any]) -> None:
         job_id = job["id"]
@@ -178,9 +216,11 @@ class JobManager:
                 stage="准备输入音频…",
                 progress=0.01,
             )
+            self._log(job_id, "开始处理任务", stage="start")
             try:
                 info = probe_audio(job["input_path"])
                 self.db.update(job_id, input_duration=round(info.duration, 3))
+                self._log(job_id, f"输入音频 {info.duration:.3f}s · {info.sample_rate} Hz · {getattr(info, 'channels', '—')} ch", stage="probe")
             except Exception:
                 pass
 
@@ -204,6 +244,11 @@ class JobManager:
                 segment_seconds=int(params.get("segment_seconds", 0)),
                 segment_action=str(params.get("segment_action", "merge")),
             )
+            self._log(
+                job_id,
+                f"参数 pitch={request.pitch} · index={request.index_rate:.2f} · protect={request.protect:.2f} · RMS={request.rms_mix:.2f} · 分段 {request.segment_seconds or 'off'}s/{request.segment_action}",
+                stage="config",
+            )
             result = self.engine.convert(
                 request,
                 progress=lambda stage, fraction, detail: self._progress(
@@ -223,6 +268,13 @@ class JobManager:
                 elapsed=elapsed,
                 input_duration=result.metrics.get("audio_duration_s", 0),
             )
+            peak = result.metrics.get("peak_vram_mb")
+            self._log(
+                job_id,
+                f"转换完成 · {elapsed:.2f}s · RTF {result.metrics.get('rtf', '—')} · F0 {result.metrics.get('f0_seconds', '—')}s · 推理 {result.metrics.get('inference_seconds', '—')}s"
+                + (f" · 峰值显存 {peak}MB" if peak else ""),
+                stage="done",
+            )
         except ConversionCancelled:
             self.db.update(
                 job_id,
@@ -231,6 +283,7 @@ class JobManager:
                 error="用户取消",
                 elapsed=time.perf_counter() - started,
             )
+            self._log(job_id, "任务已取消", stage="cancelled", level="warning")
         except (EngineError, AudioError) as exc:
             self.db.update(
                 job_id,
@@ -239,6 +292,7 @@ class JobManager:
                 error=str(exc),
                 elapsed=time.perf_counter() - started,
             )
+            self._log(job_id, f"转换失败：{exc}", stage="failed", level="error")
         except Exception as exc:  # unexpected failure is still a recorded result
             self.db.update(
                 job_id,
@@ -247,6 +301,7 @@ class JobManager:
                 error=f"{type(exc).__name__}: {exc}",
                 elapsed=time.perf_counter() - started,
             )
+            self._log(job_id, f"转换异常：{type(exc).__name__}: {exc}", stage="failed", level="error")
         finally:
             with self._lock:
                 self._cancelled.discard(job_id)
@@ -257,6 +312,8 @@ class JobManager:
         job_id = job["id"]
         try:
             self.db.update(job_id, status="running", stage="正在分离人声与伴奏…", progress=0.02)
+            self._log(job_id, f"分离输入：{Path(job['input_path']).name}", stage="separate")
+            self._log(job_id, "开始 Demucs 人声分离", stage="separate")
             from . import separator
 
             if not separator.status()["ready"]:
@@ -273,6 +330,7 @@ class JobManager:
             vocals_path = directory / "vocals.wav"
             accompaniment_path = directory / "accompaniment.wav"
             audio_io.write_wav_stereo(vocals_path, result.vocals, result.sample_rate)
+            self._log(job_id, f"写出音轨：{vocals_path.name} / {accompaniment_path.name}", stage="write")
             audio_io.write_wav_stereo(accompaniment_path, result.instrumental, result.sample_rate)
             elapsed = time.perf_counter() - started
             metrics = {
@@ -287,6 +345,11 @@ class JobManager:
                     {"name": "accompaniment", "path": str(accompaniment_path)},
                 ],
             }
+            self._log(
+                job_id,
+                f"分离完成 · {result.elapsed:.2f}s · {result.seconds:.2f}s 音频 · {result.sample_rate} Hz",
+                stage="done",
+            )
             self.db.update(
                 job_id,
                 status="done",
@@ -298,9 +361,11 @@ class JobManager:
                 input_duration=round(result.seconds, 3),
             )
         except ConversionCancelled:
+            self._log(job_id, "分离已取消", stage="cancelled", level="warning")
             self.db.update(job_id, status="cancelled", stage="已取消", error="用户取消", elapsed=time.perf_counter() - started)
         except (EngineError, AudioError) as exc:
             self.db.update(job_id, status="failed", stage="分离失败", error=str(exc), elapsed=time.perf_counter() - started)
+            self._log(job_id, f"分离失败：{exc}", stage="failed", level="error")
         except Exception as exc:
             self.db.update(
                 job_id,
@@ -309,6 +374,7 @@ class JobManager:
                 error=f"{type(exc).__name__}: {exc}",
                 elapsed=time.perf_counter() - started,
             )
+            self._log(job_id, f"分离异常：{type(exc).__name__}: {exc}", stage="failed", level="error")
         finally:
             with self._lock:
                 self._cancelled.discard(job_id)
@@ -316,7 +382,7 @@ class JobManager:
 
     # --------------------------------------------------------------- read API
     @staticmethod
-    def public(job: dict[str, Any]) -> dict[str, Any]:
+    def public(job: dict[str, Any], include_logs: bool = True) -> dict[str, Any]:
         job = dict(job)
         if job.get("input_path"):
             job["input_url"] = f"/api/jobs/{job['id']}/input"
@@ -351,6 +417,7 @@ class JobManager:
         job.pop("input_path", None)
         job.pop("output_path", None)
         job.pop("mp3_path", None)
+        job["logs"] = (job.get("logs") or []) if include_logs else []
         return job
 
     def get(self, job_id: str) -> dict[str, Any] | None:
@@ -358,7 +425,7 @@ class JobManager:
         return self.public(job) if job else None
 
     def list(self, limit: int = 50, offset: int = 0, device: str | None = None, status: str | None = None) -> list[dict[str, Any]]:
-        return [self.public(job) for job in self.db.list(limit, offset, device, status)]
+        return [self.public(job, include_logs=False) for job in self.db.list(limit, offset, device, status)]
 
     def ensure_mp3(self, job: dict[str, Any]) -> Path | None:
         output = job.get("output_path")
