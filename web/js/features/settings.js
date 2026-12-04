@@ -10,7 +10,17 @@ import { state } from "../core/state.js";
 import { activateTab } from "../nav.js";
 
 const SECTION_KEY = "easyrvc.settingsSection";
-const SECTIONS = ["start", "models", "songs", "relay", "system", "storage", "advanced", "about"];
+const SECTIONS = [
+  "start",
+  "models",
+  "songs",
+  "relay",
+  "system",
+  "tools",
+  "storage",
+  "advanced",
+  "about",
+];
 
 export function openSettingsSection(name, { persist = true } = {}) {
   const target = SECTIONS.includes(name) ? name : "start";

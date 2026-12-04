@@ -236,6 +236,6 @@ def require_ffmpeg():
     binary = ffmpeg_executable()
     if binary is None:
         raise SongError(
-            "没有可用的 ffmpeg：请安装 ffmpeg 或在 EASYRVC_FFMPEG 指定路径"
+            "没有可用的 ffmpeg：请到「设置 → 外部工具」点自动安装，或在那里填已有路径"
         )
     return binary

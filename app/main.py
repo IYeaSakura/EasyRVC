@@ -11,7 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api, retention
+from . import api, retention, tools
 from .api.deps import APP_VERSION, AppState, bind, peek, request_token, unbind
 from .auth import ADMIN_PASSWORD, AuthStore
 from .config import DATA_DIR, WEB_DIR, ensure_directories
@@ -49,6 +49,8 @@ _NODE_LOCK_PATHS = {
     "/api/models/import",
     "/api/models/assets/download",
     "/api/models/assets/cancel",
+    "/api/tools/install",
+    "/api/tools/cancel",
     "/api/engine/load",
     "/api/engine/unload",
 }
@@ -61,6 +63,8 @@ def _required_scope(request: Request) -> str:
     if path.startswith("/api/relay") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
     if path == "/api/models/import" or path.startswith("/api/models/assets"):
+        return "admin"
+    if path.startswith("/api/tools") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
     if path.startswith("/api/settings") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
@@ -94,6 +98,8 @@ def _node_locked(request: Request) -> bool:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_directories()
+    # An auto-installed ffmpeg must be visible to Demucs / yt-dlp subprocesses.
+    tools.manager().apply_path()
     auth = AuthStore()
     LOGGER.info(
         "EasyRVC starting version=%s public=%s data=%s",

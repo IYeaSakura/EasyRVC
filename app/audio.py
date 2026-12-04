@@ -8,7 +8,6 @@ used as a fallback when available.
 from __future__ import annotations
 
 import math
-import shutil
 import subprocess
 import tempfile
 import wave
@@ -43,38 +42,22 @@ def _miniaudio():
 
 
 def _ffmpeg_candidates() -> Iterable[Path]:
-    env = __import__("os").environ.get("EASYRVC_FFMPEG")
-    if env:
-        yield Path(env)
-    root = Path(__file__).resolve().parent.parent
-    yield root / "bin" / "ffmpeg.exe"
-    which = shutil.which("ffmpeg")
-    if which:
-        yield Path(which)
-    for candidate in (
-        Path(r"C:\Program Files (x86)\FormatFactory\ffmpeg.exe"),
-        Path(r"C:\Users\Yae_S\AppData\Roaming\bilibili\ffmpeg\ffmpeg.exe"),
-    ):
+    """Every place the tool registry is willing to look, in order."""
+    from . import tools
+
+    for _source, candidate in tools.manager().candidates("ffmpeg"):
         yield candidate
 
 
 def ffmpeg_executable() -> Path | None:
-    """Return a *working* ffmpeg, not just a file with the right name."""
-    for candidate in _ffmpeg_candidates():
-        if not candidate.is_file():
-            continue
-        try:
-            result = subprocess.run(
-                [str(candidate), "-version"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=8,
-            )
-            if result.returncode == 0:
-                return candidate
-        except Exception:
-            continue
-    return None
+    """Return a *working* ffmpeg, not just a file with the right name.
+
+    Resolution (override → env → downloaded → ``bin/`` → PATH → known spots)
+    lives in :mod:`app.tools`, so the WebUI can point at a custom binary.
+    """
+    from . import tools
+
+    return tools.manager().resolve("ffmpeg")
 
 
 def _decode_miniaudio(path: Path, target_sr: int, channels: int = 1) -> np.ndarray:

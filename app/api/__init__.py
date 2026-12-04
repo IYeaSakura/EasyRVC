@@ -10,6 +10,7 @@ from . import (
     relay_routes,
     song_routes,
     system_routes,
+    tool_routes,
 )
 
 ROUTERS = (
@@ -20,6 +21,7 @@ ROUTERS = (
     convert_routes.router,
     song_routes.router,
     job_routes.router,
+    tool_routes.router,
 )
 
 

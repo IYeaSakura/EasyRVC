@@ -3,6 +3,7 @@
 import { state } from "./core/state.js";
 import { bindTabs, onTabEnter } from "./nav.js";
 import { bindAssets, loadAssets } from "./features/assets.js";
+import { bindTools, loadTools } from "./features/tools.js";
 import { bindAuth, loadAuth, showLogin } from "./features/auth.js";
 import {
   bindConvertControls,
@@ -32,6 +33,7 @@ function registerTabHooks() {
       loadSongSources(),
       loadCredentials(),
       loadAssets({ quiet: true }),
+      loadTools({ quiet: true }),
       loadRetention(),
     ]);
     refreshSettings();
@@ -63,6 +65,7 @@ async function init() {
   bindSongs();
   bindCredentials();
   bindAssets();
+  bindTools();
   bindSettings();
   initConvertTab();
 

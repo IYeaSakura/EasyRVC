@@ -13,7 +13,7 @@
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
   <script>try{document.documentElement.dataset.level=localStorage.getItem("easyrvc.uiLevel")==="expert"?"expert":"basic"}catch(e){document.documentElement.dataset.level="basic"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=12" />
+  <link rel="stylesheet" href="/static/styles.css?v=13" />
   <link rel="stylesheet" href="/static/theme.css?v=2" />
 </head>
 <body>
@@ -403,6 +403,7 @@
           <button type="button" data-section="songs"><span>取歌音源</span><small>SONG</small></button>
           <button type="button" data-section="relay"><span>中转节点</span><small>RELAY</small></button>
           <button type="button" data-section="system"><span>运行环境</span><small>SYSTEM</small></button>
+          <button type="button" data-section="tools"><span>外部工具</span><small>TOOLS</small></button>
           <button type="button" data-section="storage"><span>存储与清理</span><small>STORAGE</small></button>
           <button type="button" data-section="advanced" class="expert-only"><span>接口与调试</span><small>API</small></button>
           <button type="button" data-section="about"><span>关于</span><small>ABOUT</small></button>
@@ -586,6 +587,23 @@
             </section>
           </div>
 
+          <!-- ---------- 外部工具 ---------- -->
+          <div class="settings-panel" data-settings-panel="tools" hidden>
+            <section class="panel">
+              <div class="panel-head"><div>外部工具</div><span class="panel-note" id="toolsPlatform">—</span></div>
+              <div class="settings-body">
+                <p class="muted">FFmpeg、yt-dlp 这类依赖不必事先装好：可以在下面填已有路径、点「测试」验证，
+                  也可以直接「自动安装」。自动安装只写 <code>data/tools/bin</code>，不动系统环境；
+                  装完立即生效，无需重启。</p>
+                <div class="tool-list" id="toolsList"><p class="muted">正在检测…</p></div>
+                <div class="relay-actions">
+                  <button class="ghost-btn" id="toolsCancel" type="button" hidden>取消安装</button>
+                  <span class="panel-note" id="toolsStatus"></span>
+                </div>
+              </div>
+            </section>
+          </div>
+
           <!-- ---------- 接口与调试 ---------- -->
           <div class="settings-panel" data-settings-panel="advanced" hidden>
             <section class="panel">
@@ -663,6 +681,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=13"></script>
+  <script type="module" src="/static/js/main.js?v=14"></script>
 </body>
 </html>

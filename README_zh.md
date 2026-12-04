@@ -320,6 +320,7 @@ license=个人非商业
 | 中转节点 | Relay 地址、Agent Token、启动 / 停止 / 测试 |
 | 运行环境 | GPU、CUDA、PyTorch、FAISS 检测与 API 密钥 |
 | 存储与清理 | 按天数 / 大小保留、当前占用、立即清理 |
+| 外部工具 | FFmpeg / yt-dlp：自定义路径、测试、一键安装 |
 | 接口与调试 | 接口清单与调试日志（仅专业档可见） |
 | 关于 | 版本、仓库地址、模型授权 |
 
@@ -358,6 +359,29 @@ SHA-256 才算装好。页面打开时轮询 `GET /api/models/assets` 显示进�
 - 其中一项填 `0` 表示不限制该项；
 - 后台每 10 分钟扫一次，每个任务结束后也会扫；「立即清理」可以手动触发；
 - 排队中 / 运行中的任务不会被删，只清理已完成记录及其目录。
+
+### 外部工具
+
+FFmpeg、yt-dlp 不再写死在代码里。**设置 → 外部工具** 会逐个显示：有没有找到、版本号、来源，
+并允许填自定义路径或直接点「自动安装」：
+
+| 工具 | 用在哪 | 自动安装 |
+|---|---|---|
+| FFmpeg | 音频解码兜底、取歌抽取与 MP3、Demucs | Windows：gyan.dev 的 zip；Linux：johnvansickle 静态 tar.xz |
+| yt-dlp | B 站与任意链接音源 | 在当前 Python 环境里 `pip install -U yt-dlp` |
+
+查找顺序（第一个能真正跑起来的生效）：
+
+1. WebUI 里保存的路径（`data/tools.json`）；
+2. 环境变量 `EASYRVC_FFMPEG`（容器场景用）；
+3. `data/tools/bin/`：自动安装就放这儿，含 `ffmpeg` 与 `ffprobe`；
+4. 项目旁的 `./bin/`；
+5. 系统 `PATH`；
+6. 常见位置：WinGet / Chocolatey / Scoop / `C://ffmpeg//bin`、B 站客户端自带的 ffmpeg、
+   `/usr/bin`、`/usr/local/bin`、`/opt/homebrew/bin`。
+
+「测试」不会保存，路径填错也不会弄坏正在跑的任务。安装是后台线程，支持断点续传与进度，
+只写 `data/tools/bin`；启动时该目录会被加到 `PATH` 最前面，所以 Demucs、yt-dlp 的子进程也能找到。
 
 ---
 
@@ -1056,6 +1080,36 @@ curl -X POST http://127.0.0.1:7860/api/songs/credentials/test \
 
 ---
 
+### 外部工具
+
+```text
+GET  /api/tools
+PUT  /api/tools
+POST /api/tools/test
+POST /api/tools/install
+POST /api/tools/cancel
+```
+
+```bash
+# 每个依赖的当前状态
+curl http://127.0.0.1:7860/api/tools
+
+# 只测一个候选路径，不保存
+curl -X POST http://127.0.0.1:7860/api/tools/test \
+  -H "Content-Type: application/json" -d '{"id":"ffmpeg","path":"D:/ffmpeg/bin/ffmpeg.exe"}'
+
+# 保存覆盖路径（空字符串表示清除）
+curl -X PUT http://127.0.0.1:7860/api/tools \
+  -H "Content-Type: application/json" -d '{"paths":{"ffmpeg":"D:/ffmpeg/bin/ffmpeg.exe"}}'
+
+# 后台下载并解压 ffmpeg，或对 yt-dlp 执行 pip install
+curl -X POST http://127.0.0.1:7860/api/tools/install \
+  -H "Content-Type: application/json" -d '{"id":"ffmpeg"}'
+```
+
+`GET /api/tools` 会返回每个工具的 `status`（路径 / 版本 / 来源）与实时 `install` 进度。
+公网模式下除 `GET` 外都需要 `admin`。
+
 ## 日志与研究数据
 
 每个任务都有结构化日志：
@@ -1132,6 +1186,7 @@ Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`
 | `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` 输出详细排障日志 |
 | `EASYRVC_RETENTION_DAYS` | `7` | 历史保留天数初始值，`0` 表示不限 |
 | `EASYRVC_RETENTION_MB` | `1024` | 历史占用上限初始值（MB），`0` 表示不限 |
+| `EASYRVC_FFMPEG` | 空 | ffmpeg 路径覆盖；WebUI「外部工具」里保存的值优先 |
 | `EASYRVC_HF_ENDPOINT` | `https://hf-mirror.com` | 组件下载的镜像根地址 |
 | `TORCH_HOME` | `./.cache/torch` | Demucs 缓存 |
 
@@ -1266,6 +1321,7 @@ app/                 FastAPI 后端
     convert_routes.py 转换 / 分离 / TTS / 用结果再转换
     song_routes.py   取歌搜索、取歌、取歌历史、凭据探测
     job_routes.py    任务查询、文件下载、记录统计与保留策略
+    tool_routes.py   外部工具状态 / 覆盖 / 探测 / 安装
   services/          业务服务层
     conversion.py    ConversionSettings：唯一的转换参数校验入口
     uploads.py       UploadService：流式落盘 + 时长校验
@@ -1285,6 +1341,7 @@ app/                 FastAPI 后端
     service.py       SongService：搜索排序、下载、换源、转码
   auth.py            登录 / API Key
   relay_node.py      算力节点 Relay 配置与 Agent 子进程
+  tools.py           外部工具：发现 / 覆盖 / 探测 / 自动安装（ffmpeg、yt-dlp）
   engine.py          RVC / 分离 / 分段 / 混音
   realtime.py        TODO 实时变声实验代码
 web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
@@ -1293,7 +1350,7 @@ web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
   js/core/           dom / format / api / toast / state / waveform / logs
   js/features/       theme auth system models controls prefs level convert
                      separate songs tts realtime relay research settings
-                     credentials assets 登录凭据表单 / 组件下载
+                     credentials assets tools 登录凭据 / 组件下载 / 外部工具
   theme.css          浅色/深色主题层
 relay/               公网 Relay 与本地 Agent
   server.py          Relay 装配（中间件 / 生命周期）

@@ -325,6 +325,7 @@ Everything configurable now lives in **Settings**, with a section nav on the lef
 | Relay | Relay URL, agent token, start / stop / test |
 | Runtime | GPU, CUDA, PyTorch, FAISS, API keys |
 | Storage | Retention by days / size, current usage, clean up now |
+| Tools | FFmpeg / yt-dlp: custom path, test button, one-click install |
 | API & debug | Endpoint list and debug log (expert level only) |
 | About | Version, repository links, model licensing |
 
@@ -370,6 +371,31 @@ the same manifest backs `python scripts/download_models.py`.
 - a sweep runs every 10 minutes in the background and right after each job, and **clean up now**
   forces one;
 - running or queued jobs are never touched, only finished records and their folders.
+
+### External tools
+
+FFmpeg and yt-dlp are not hardcoded paths any more. **Settings → External tools** shows, per
+dependency, whether it was found, which version, and where it came from, and lets you either paste a
+path or press **install**:
+
+| Tool | Used by | Auto-install |
+|---|---|---|
+| FFmpeg | audio decoding fallback, get-song extraction + MP3, Demucs | Windows/macOS: zip from gyan.dev; Linux: static tar.xz from johnvansickle |
+| yt-dlp | Bilibili and any-link sources | `pip install -U yt-dlp` in the running environment |
+
+Resolution order, first one that actually runs (`-version` exits 0) wins:
+
+1. the path you saved in the WebUI (`data/tools.json`);
+2. `EASYRVC_FFMPEG` (or the equivalent env var) for containers;
+3. `data/tools/bin/` — where the auto-install puts `ffmpeg` + `ffprobe`;
+4. `./bin/` next to the project;
+5. `PATH`;
+6. known locations: WinGet / Chocolatey / Scoop / `C://ffmpeg//bin`, the Bilibili client's bundled
+   ffmpeg, `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`.
+
+**Test** probes a path before you save it, so a wrong entry never breaks a running job. Installation
+runs in a background thread with resume + progress, only touches `data/tools/bin`, and the directory
+is prepended to `PATH` at start-up so Demucs and yt-dlp subprocesses find it too.
 
 ---
 
@@ -805,6 +831,36 @@ curl -X POST http://127.0.0.1:7860/api/songs/credentials/test \
 # -> {"ok":true,"result":{"ok":true,"level":"vip","message":"...","elapsed_ms":475}}
 ```
 
+### External tools
+
+```text
+GET  /api/tools
+PUT  /api/tools
+POST /api/tools/test
+POST /api/tools/install
+POST /api/tools/cancel
+```
+
+```bash
+# status of every dependency
+curl http://127.0.0.1:7860/api/tools
+
+# probe a candidate path without saving it
+curl -X POST http://127.0.0.1:7860/api/tools/test \
+  -H "Content-Type: application/json" -d '{"id":"ffmpeg","path":"D:/ffmpeg/bin/ffmpeg.exe"}'
+
+# save an override (empty string clears it)
+curl -X PUT http://127.0.0.1:7860/api/tools \
+  -H "Content-Type: application/json" -d '{"paths":{"ffmpeg":"D:/ffmpeg/bin/ffmpeg.exe"}}'
+
+# download + unpack ffmpeg in the background, or pip install yt-dlp
+curl -X POST http://127.0.0.1:7860/api/tools/install \
+  -H "Content-Type: application/json" -d '{"id":"ffmpeg"}'
+```
+
+`GET /api/tools` reports `status` (path / version / source) and live `install` progress per tool.
+In public mode everything but `GET` needs `admin`.
+
 ## Logs and research data
 
 Every job carries a structured log:
@@ -870,6 +926,7 @@ The relay uses `RELAY_LOG_LEVEL=DEBUG` and writes `RELAY_DATA/relay.log`.
 | `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` for verbose troubleshooting |
 | `EASYRVC_RETENTION_DAYS` | `7` | initial history retention in days; `0` = no age limit |
 | `EASYRVC_RETENTION_MB` | `1024` | initial history size cap in MB; `0` = no size limit |
+| `EASYRVC_FFMPEG` | empty | ffmpeg override; the WebUI's Tools page wins |
 | `EASYRVC_HF_ENDPOINT` | `https://hf-mirror.com` | mirror root for the component downloader |
 | `TORCH_HOME` | `./.cache/torch` | Demucs cache |
 
@@ -1008,6 +1065,7 @@ app/                 FastAPI backend
     convert_routes.py convert / separate / TTS / convert-an-existing-job
     song_routes.py   song search, fetch, history, credentials, probe
     job_routes.py    job lookup, downloads, records, stats, retention
+    tool_routes.py   external tool status / override / probe / install
   services/          business layer
     conversion.py    ConversionSettings: the single validation entry point
     uploads.py       UploadService: streaming save + duration check
@@ -1027,6 +1085,7 @@ app/                 FastAPI backend
     service.py       SongService: ranking, download, fallback, transcode
   auth.py            login / API keys
   relay_node.py      relay config + agent subprocess
+  tools.py           external tools: discovery / override / probe / install
   engine.py          RVC / separation / segmentation / mixing
   realtime.py        TODO(realtime) experimental code
 web/                 WebUI: plain HTML/CSS/JS, no build step, ES modules
@@ -1035,7 +1094,7 @@ web/                 WebUI: plain HTML/CSS/JS, no build step, ES modules
   js/core/           dom / format / api / toast / state / waveform / logs
   js/features/       theme auth system models controls prefs level convert
                      separate songs tts realtime relay research settings
-                     credentials assets
+                     credentials assets tools
   theme.css          light / dark theme layer
 relay/               public relay and local agent
   server.py          relay wiring (middleware / lifespan)

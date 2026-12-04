@@ -1273,3 +1273,24 @@ html[data-level="expert"] .novice-only { display: none !important; }
 @media (max-width: 760px) {
   .preview-grid { grid-template-columns: 1fr; }
 }
+
+/* --------------------------------------------------------------- 外部工具 */
+.tool-list { border-top: 1px solid var(--line-soft); }
+.tool-row { padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
+.tool-row:last-child { border-bottom: 0; }
+.tool-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tool-head strong { font-size: 13px; }
+.tool-note { display: block; margin: 4px 0 10px; color: var(--faint); font-size: 10.5px; line-height: 1.6; }
+.tool-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.tool-control .text-input { min-width: 0; font-family: var(--mono); font-size: 11px; }
+.tool-row .asset-track { margin-top: 8px; }
+.tool-row .creds-result:empty { display: none; }
+@media (max-width: 760px) {
+  .tool-control { grid-template-columns: minmax(0, 1fr) auto; grid-auto-rows: auto; }
+  .tool-control .text-input { grid-column: 1 / -1; }
+}
