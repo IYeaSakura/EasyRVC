@@ -10,7 +10,7 @@ import numpy as np
 
 from .config import RealtimeConfig, RealtimeError
 from .converter import ChunkConverter
-from .devices import DeviceCatalog
+from .devices import DeviceCatalog, StreamPlan
 from .dsp import (
     DcBlocker,
     HistoryBuffer,
@@ -48,32 +48,19 @@ class RealtimeSession:
         self.converter = converter
         self.config = config
         self.catalog = catalog or DeviceCatalog()
-        self.plan = self.catalog.plan(
-            config.input_device, config.output_device, config.sample_rate
-        )
-        self.input_rate = self.plan.input_rate
-        self.output_rate = self.plan.output_rate
-        # The processing pipeline runs at the microphone's rate; the monitor
-        # signal is resampled to whatever rate the headphones actually accept.
-        self.sample_rate = self.input_rate
-        self.planner = WindowPlanner(config, self.sample_rate)
+        try:
+            self.plan = self.catalog.plan(
+                config.input_device, config.output_device, config.sample_rate
+            )
+        except RealtimeError:
+            # The preferred pair may be unusable while another host-API variant
+            # of the same hardware works; start() explores every candidate.
+            self.plan = StreamPlan(config.sample_rate, config.sample_rate, False)
+        self.input_device = config.input_device
+        self.output_device = config.output_device
         self.model_sample_rate = converter.model_sample_rate
-        fade_ms = max(
-            1,
-            min(
-                config.crossfade_ms,
-                max(1, config.lookahead_ms - config.sola_search_ms),
-            ),
-        )
-        self.joiner = SolaJoiner(self.sample_rate, fade_ms, config.sola_search_ms)
-        self.gate = LevelGate(config.gate_db, config.gate_hang_ms, self.sample_rate)
-        self.limiter = SoftLimiter()
         self.dc_blocker = DcBlocker()
-        self.resample_in = Resampler(self.input_rate, converter.input_sample_rate)
-        self.resample_out = Resampler(self.model_sample_rate, self.input_rate)
-        self.resample_monitor = Resampler(self.input_rate, self.output_rate)
-        self.history = HistoryBuffer(self.planner.history_capacity)
-        self.queue = SampleQueue(config.queue_chunks)
+        self._configure(self.plan.input_rate, self.plan.output_rate)
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._worker: threading.Thread | None = None
@@ -90,50 +77,134 @@ class RealtimeSession:
         self.in_level = 0.0
         self.out_level = 0.0
 
+    # ------------------------------------------------------------------ setup
+    def _configure(self, input_rate: int, output_rate: int) -> None:
+        """(Re)build every rate-dependent object of the processing chain."""
+        self.input_rate = int(input_rate)
+        self.output_rate = int(output_rate)
+        # The processing pipeline runs at the microphone's rate; the monitor
+        # signal is resampled to whatever rate the headphones actually accept.
+        self.sample_rate = self.input_rate
+        self.planner = WindowPlanner(self.config, self.sample_rate)
+        fade_ms = max(
+            1,
+            min(
+                self.config.crossfade_ms,
+                max(1, self.config.lookahead_ms - self.config.sola_search_ms),
+            ),
+        )
+        self.joiner = SolaJoiner(self.sample_rate, fade_ms, self.config.sola_search_ms)
+        self.gate = LevelGate(self.config.gate_db, self.config.gate_hang_ms, self.sample_rate)
+        self.limiter = SoftLimiter()
+        self.resample_in = Resampler(self.input_rate, self.converter.input_sample_rate)
+        self.resample_out = Resampler(self.model_sample_rate, self.input_rate)
+        self.resample_monitor = Resampler(self.input_rate, self.output_rate)
+        self.history = HistoryBuffer(self.planner.history_capacity)
+        self.queue = SampleQueue(self.config.queue_chunks)
+
     # ------------------------------------------------------------------ start
     def start(self) -> None:
         self.converter.warmup(self.planner.window_samples // 3)
+        self.catalog.refresh()
+        errors: list[str] = []
+        for input_index, output_index in self._candidate_pairs():
+            try:
+                plan = self.catalog.plan(
+                    input_index, output_index, self.config.sample_rate
+                )
+            except RealtimeError as exc:
+                errors.append(f"{input_index}/{output_index}：{exc}")
+                continue
+            self._configure(plan.input_rate, plan.output_rate)
+            try:
+                streams = self._open_streams(input_index, output_index, plan)
+            except RealtimeError as exc:
+                errors.append(
+                    f"{self.catalog.describe(input_index)} → "
+                    f"{self.catalog.describe(output_index)}：{exc}"
+                )
+                continue
+            self.plan = plan
+            self.input_device = input_index
+            self.output_device = output_index
+            self._streams = streams
+            break
+        else:
+            raise RealtimeError(self._failure_message(errors))
         self._worker = threading.Thread(
             target=self._run, name="easyrvc-realtime", daemon=True
         )
         self._worker.start()
+        self.started_at = time.time()
+
+    def _candidate_pairs(self) -> list[tuple[int, int]]:
+        """Device/host-API combinations to try, most promising first."""
+        inputs = self.catalog.candidates(self.config.input_device)
+        outputs = self.catalog.candidates(self.config.output_device)
+        pairs: list[tuple[int, int]] = []
+        for input_index in inputs:
+            for output_index in outputs:
+                pairs.append((input_index, output_index))
+        # Last resort: the system default devices, which usually run through
+        # the driver's own mixer and therefore survive broken WDM-KS setups.
+        default_pair = self.catalog.default_pair()
+        if default_pair and default_pair not in pairs:
+            pairs.append(default_pair)
+        return pairs
+
+    def _open_streams(self, input_index: int, output_index: int, plan: StreamPlan):
         input_block = max(1, int(round(self.input_rate * self.config.block_ms / 1000)))
         output_block = max(1, int(round(self.output_rate * self.config.block_ms / 1000)))
-        try:
-            if self.plan.shared:
-                try:
-                    self._streams = [
-                        self.catalog.open_stream(
-                            self.config.input_device,
-                            self.config.output_device,
-                            self.input_rate,
-                            input_block,
-                            self._on_audio,
-                        )
-                    ]
-                except RealtimeError:
-                    # A PortAudio duplex stream can still fail on odd drivers;
-                    # independent streams are the compatible fallback.
-                    self._streams = []
-                    self._split = True
-            if not self._streams:
-                self._split = True
-                self._streams = [
-                    self.catalog.open_input_stream(
-                        self.config.input_device, self.input_rate, input_block, self._on_input
-                    ),
-                    self.catalog.open_output_stream(
-                        self.config.output_device, self.output_rate, output_block, self._on_output
-                    ),
+        self._split = False
+        if plan.shared:
+            try:
+                return [
+                    self.catalog.start_stream(
+                        input_index,
+                        output_index,
+                        self.input_rate,
+                        input_block,
+                        self._on_audio,
+                    )
                 ]
-            for stream in self._streams:
-                stream.start()
-        except Exception as exc:
-            self.stop()
-            if isinstance(exc, RealtimeError):
-                raise
-            raise RealtimeError(f"启动音频流失败：{exc}") from exc
-        self.started_at = time.time()
+            except RealtimeError:
+                # A duplex stream can fail where two independent streams work
+                # (different host APIs are not combined by PortAudio anyway).
+                self._split = True
+        self._split = True
+        streams: list[Any] = []
+        try:
+            streams.append(
+                self.catalog.start_input_stream(
+                    input_index, self.input_rate, input_block, self._on_input
+                )
+            )
+            streams.append(
+                self.catalog.start_output_stream(
+                    output_index, self.output_rate, output_block, self._on_output
+                )
+            )
+        except RealtimeError:
+            for stream in streams:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+            raise
+        return streams
+
+    @staticmethod
+    def _failure_message(errors: list[str]) -> str:
+        detail = "；".join(errors[:4]) if errors else "没有可用的音频接口"
+        return (
+            f"音频设备启动失败：{detail}。"
+            "请在设备列表里换一个设备，或关闭正在占用麦克风/耳返的程序"
+            "（浏览器、QQ、微信、会议软件等）后重试。"
+        )
+
+    def _used_default_devices(self) -> bool:
+        pair = self.catalog.default_pair()
+        return bool(pair and pair == (self.input_device, self.output_device))
 
     # --------------------------------------------------------------- callbacks
     def _on_audio(self, indata, outdata, frames, time_info, status) -> None:
@@ -242,6 +313,11 @@ class RealtimeSession:
             "output_rate": self.output_rate,
             "stream_mode": "split" if self._split else "duplex",
             "resampling": self.plan.resampling,
+            "input_device": self.input_device,
+            "output_device": self.output_device,
+            "input_name": self.catalog.describe(self.input_device),
+            "output_name": self.catalog.describe(self.output_device),
+            "used_default_devices": self._used_default_devices(),
             "model_sample_rate": self.model_sample_rate,
             "chunks": self.chunks,
             "muted_chunks": self.muted_chunks,

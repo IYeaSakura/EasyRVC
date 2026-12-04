@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -87,6 +89,49 @@ class TestDsp:
         assert window[-1] == pytest.approx(planner.chunk + planner.lookahead - 1)
 
 
+class FakeSoundDevice:
+    """Minimal PortAudio stand-in for rate/host-API planning tests."""
+
+    def __init__(self, inputs, outputs, apis=(0, 0, 0), names=None, api_names=None):
+        self.inputs = inputs
+        self.outputs = outputs
+        self.apis = list(apis)
+        self.names = names or {}
+        self.api_names = list(api_names or ["Windows WASAPI"] * len(self.apis))
+        self.default = SimpleNamespace(device=(0, 0))
+
+    def _check(self, allowed, settings):
+        if settings["samplerate"] not in allowed:
+            raise ValueError("unsupported sample rate")
+
+    def check_input_settings(self, **settings):
+        self._check(self.inputs, settings)
+
+    def check_output_settings(self, **settings):
+        self._check(self.outputs, settings)
+
+    def query_device(self, index):
+        return {
+            "hostapi": self.apis[index],
+            "name": self.names.get(index, f"设备 {index}"),
+        }
+
+    def query_devices(self):
+        return [
+            {
+                "name": self.names.get(index, f"设备 {index}"),
+                "hostapi": self.apis[index],
+                "default_samplerate": 48000,
+                "max_input_channels": 1,
+                "max_output_channels": 1,
+            }
+            for index in range(len(self.apis))
+        ]
+
+    def query_hostapis(self, index):
+        return {"name": self.api_names[index]}
+
+
 class TestDeviceCatalog:
     def test_windows_api_variants_collapse_to_one_device(self):
         from app.realtime.devices import _dedupe
@@ -133,7 +178,11 @@ class TestDeviceCatalog:
         from app.realtime.devices import DeviceCatalog
 
         catalog = object.__new__(DeviceCatalog)
-        catalog._sd = FakeSoundDevice({48000, 44100}, {48000, 44100})
+        catalog._sd = FakeSoundDevice(
+            {48000, 44100},
+            {48000, 44100},
+            names={1: "耳机", 2: "耳机"},
+        )
         plan = catalog.plan(1, 2, preferred=44100)
         assert plan.input_rate == plan.output_rate == 44100
         assert plan.shared is True
@@ -143,30 +192,47 @@ class TestDeviceCatalog:
         from app.realtime.devices import DeviceCatalog
 
         catalog = object.__new__(DeviceCatalog)
-        catalog._sd = FakeSoundDevice({48000}, {48000}, apis=(0, 1))
+        catalog._sd = FakeSoundDevice({48000}, {48000}, apis=(0, 1, 2))
         assert catalog.plan(1, 2).shared is False
 
+    def test_different_physical_devices_never_share_a_duplex_stream(self):
+        from app.realtime.devices import DeviceCatalog
 
-class FakeSoundDevice:
-    """Minimal PortAudio stand-in for rate/host-API planning tests."""
+        catalog = object.__new__(DeviceCatalog)
+        catalog._sd = FakeSoundDevice(
+            {48000}, {48000}, names={1: "麦克风", 2: "耳机"}
+        )
+        assert catalog.plan(1, 2).shared is False
 
-    def __init__(self, inputs, outputs, apis=(0, 0, 0)):
-        self.inputs = inputs
-        self.outputs = outputs
-        self.apis = apis
+    def test_wdm_ks_variant_is_tried_last(self):
+        from app.realtime.devices import DeviceCatalog
 
-    def _check(self, allowed, settings):
-        if settings["samplerate"] not in allowed:
-            raise ValueError("unsupported sample rate")
+        catalog = object.__new__(DeviceCatalog)
+        catalog._sd = FakeSoundDevice(
+            {48000},
+            {48000},
+            apis=(0, 1, 2),
+            names={0: "耳机", 1: "耳机", 2: "耳机"},
+            api_names=["Windows WASAPI", "MME", "Windows WDM-KS"],
+        )
+        catalog.refresh()
+        order = catalog.candidates(0)
+        assert order[0] == 0
+        assert order[-1] == 2  # WDM-KS is the last resort
+        assert 1 in order
 
-    def check_input_settings(self, **settings):
-        self._check(self.inputs, settings)
 
-    def check_output_settings(self, **settings):
-        self._check(self.outputs, settings)
+class TestErrorMapping:
+    def test_wdm_ks_failure_is_translated(self):
+        from app.realtime.devices import _friendly_error
 
-    def query_device(self, index):
-        return {"hostapi": self.apis[index]}
+        raw = (
+            "Error starting stream: Unanticipated host error [PaErrorCode -9999]: "
+            "'WdmSyncIoctl: DeviceIoControl GLE = 0x00000492'"
+        )
+        message = _friendly_error(raw)
+        assert "-9999" in message
+        assert "WDM-KS" in message
 
 
 class TestResampling:
@@ -177,3 +243,101 @@ class TestResampling:
         assert len(bridge.process(np.ones(4410, dtype=np.float32))) == 4800
         assert bridge.identity is False
         assert Resampler(48000, 48000).identity is True
+
+
+class FakeStream:
+    def __init__(self):
+        self.started = False
+        self.closed = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.started = False
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConverter:
+    input_sample_rate = 16000
+    model_sample_rate = 40000
+    f0_method = "rmvpe"
+
+    def __init__(self):
+        self.loaded = SimpleNamespace(
+            model=SimpleNamespace(id="fake"), device="cpu", f0_device="cpu"
+        )
+
+    def warmup(self, frames: int = 16000) -> float:
+        return 0.0
+
+    def convert(self, audio):
+        return np.zeros(len(audio), dtype=np.float32)
+
+    def status(self):
+        return {}
+
+
+class FakeCatalog:
+    """Catalog whose first device variant always fails to start."""
+
+    def __init__(self, broken=()):
+        self.broken = set(broken)
+        self.tried: list[int] = []
+
+    def refresh(self):
+        return None
+
+    def candidates(self, device):
+        return [device, device + 100]
+
+    def describe(self, device):
+        return f"设备 {device}"
+
+    def default_pair(self):
+        return None
+
+    def plan(self, input_device, output_device, preferred=48000):
+        from app.realtime.devices import StreamPlan
+
+        return StreamPlan(48000, 48000, False)
+
+    def start_input_stream(self, device, rate, block, callback):
+        self.tried.append(device)
+        if device in self.broken:
+            raise RealtimeError("驱动启动失败（PaErrorCode -9999）")
+        return FakeStream()
+
+    def start_output_stream(self, device, rate, block, callback):
+        self.tried.append(device)
+        if device in self.broken:
+            raise RealtimeError("驱动启动失败（PaErrorCode -9999）")
+        return FakeStream()
+
+
+class TestSessionFallback:
+    def test_session_falls_back_to_another_host_api(self):
+        from app.realtime.session import RealtimeSession
+
+        catalog = FakeCatalog(broken={1, 2})
+        session = RealtimeSession(FakeConverter(), config(), catalog)
+        session.start()
+        try:
+            assert session.input_device == 101
+            assert session.output_device == 102
+            assert session.running is True
+            assert 1 in catalog.tried
+        finally:
+            session.stop()
+
+    def test_session_reports_actionable_error_when_everything_fails(self):
+        from app.realtime.session import RealtimeSession
+
+        catalog = FakeCatalog(broken={1, 2, 101, 102})
+        session = RealtimeSession(FakeConverter(), config(), catalog)
+        with pytest.raises(RealtimeError) as excinfo:
+            session.start()
+        assert "音频设备启动失败" in str(excinfo.value)
+        assert "占用" in str(excinfo.value)

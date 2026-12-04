@@ -243,6 +243,13 @@ two streams and resamples the monitor path to the output rate. Status shows both
 input/output level, inference
 time, queue depth, underruns and SOLA offset in real time.
 
+Windows exposes every headset through WASAPI / MME / DirectSound / WDM-KS, and the raw
+WDM-KS interface often fails with `PaErrorCode -9999`. The session then retries the same
+hardware through the remaining interfaces (WASAPI → MME → DirectSound → WDM-KS), then
+falls back to the system default devices (flagged in the status panel), and finally
+reports which combination failed, so you can pick another device or release the
+program that is holding the microphone.
+
 For others to hear the result, route the ear-back device into a virtual microphone
 (VB-Cable / VoiceMeeter). Set `EASYRVC_ENABLE_REALTIME=0` to remove the tab and `404` all
 `/api/realtime/*` endpoints on deployments without audio hardware.

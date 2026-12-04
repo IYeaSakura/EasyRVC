@@ -46,11 +46,13 @@ export async function loadRealtimeDevices() {
       list
         .map((d) => {
           const extra = d.variant_count > 1 ? ` (+${d.variant_count - 1})` : "";
-          const APIs = (d.variants || []).map((v) => v.hostapi).join(" / ");
+          const apis = (d.variants || []).map((v) => v.hostapi);
+          const risky = apis.some((a) => String(a).includes("WDM-KS")) && !apis.some((a) => !String(a).includes("WDM-KS"));
+          const title = `${apis.join(" / ")}${risky ? " · 建议改用 WASAPI / MME 接口" : ""}`;
           const rate = d.default_samplerate
             ? `${(d.default_samplerate / 1000).toFixed(1).replace(/\.0$/, "")} kHz · `
             : "";
-          return `<option value="${d.index}" title="${escapeHtml(APIs)}" ${d.index === fallback ? "selected" : ""}>${escapeHtml(d.name)} · ${rate}${escapeHtml(d.hostapi)}${extra}</option>`;
+          return `<option value="${d.index}" title="${escapeHtml(title)}" ${d.index === fallback ? "selected" : ""}>${escapeHtml(d.name)} · ${rate}${escapeHtml(d.hostapi)}${extra}</option>`;
         })
         .join("") || fallback;
     input.innerHTML = options(info.inputs, "<option value='-1'>无输入设备</option>");
@@ -198,6 +200,12 @@ function renderRealtime(status) {
     [
       "设备",
       `${deviceLabel(status.device)} · F0 ${String(status.f0_method || "").toUpperCase()}`,
+    ],
+    [
+      "接口",
+      status.input_name
+        ? `${status.input_name} → ${status.output_name}${status.used_default_devices ? " · 已回退默认设备" : ""}`
+        : "—",
     ],
   ];
   $("#rtStats").innerHTML = stats

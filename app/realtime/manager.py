@@ -62,7 +62,11 @@ class RealtimeManager:
             )
             converter = ChunkConverter(self.engine, loaded, config)
             session = RealtimeSession(converter, config, self._devices())
-            session.start()
+            try:
+                session.start()
+            except Exception:
+                session.stop()
+                raise
             self.session = session
             return session.status()
 
