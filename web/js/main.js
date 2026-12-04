@@ -9,11 +9,13 @@ import {
   bindFileInput,
   initConvertTab,
 } from "./features/convert.js";
+import { bindLevel } from "./features/level.js";
 import { bindModelImport } from "./features/models.js";
 import { bindNodeMode, bindRelay, loadRelay } from "./features/relay.js";
 import { bindRealtime } from "./features/realtime.js";
 import { bindResearch, loadRecentSidebar, loadResearch, refreshStats } from "./features/research.js";
 import { bindSeparation } from "./features/separate.js";
+import { bindSettings, refreshSettings } from "./features/settings.js";
 import { bindSongs, loadSongHistory, loadSongSources } from "./features/songs.js";
 import { bindSystem, loadDebugLogs, loadSystem } from "./features/system.js";
 import { bindTheme } from "./features/theme.js";
@@ -21,9 +23,11 @@ import { bindTts, loadTtsVoices } from "./features/tts.js";
 
 function registerTabHooks() {
   onTabEnter("research", loadResearch);
-  onTabEnter("about", () => {
+  onTabEnter("settings", async () => {
     loadRelay(true);
     loadDebugLogs();
+    await loadSongSources();
+    refreshSettings();
   });
   onTabEnter("tts", loadTtsVoices);
   onTabEnter("songs", () => {
@@ -36,6 +40,7 @@ async function init() {
   registerTabHooks();
   bindTabs();
   bindTheme();
+  bindLevel();
   bindAuth();
   bindModelImport();
   bindRelay();
@@ -49,6 +54,7 @@ async function init() {
   bindTts();
   bindRealtime();
   bindSongs();
+  bindSettings();
   initConvertTab();
 
   await loadAuth();
@@ -57,11 +63,12 @@ async function init() {
     return;
   }
   const relay = await loadRelay(true);
-  if (relay?.node_mode) return; // the node lock screen owns the view now
+  if (relay?.node_mode) return; // the node lock screen now owns the view
 
   await loadSystem();
   await refreshStats();
   loadRecentSidebar();
+  refreshSettings();
 
   setInterval(() => {
     if (document.querySelector("#tab-research.is-active")) refreshStats();

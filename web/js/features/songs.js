@@ -56,6 +56,8 @@ export async function loadSongSources() {
     if ($("#songSearchBtn")) $("#songSearchBtn").disabled = !songs().enabled;
     if ($("#songQuery")) $("#songQuery").disabled = !songs().enabled;
     updateSourceHint();
+    // 设置页的摘要也吃这份数据，谁先加载完都算数
+    document.dispatchEvent(new CustomEvent("easyrvc:songs"));
     return payload;
   } catch (error) {
     songs().sources = [];
@@ -412,7 +414,7 @@ async function renderCredentials(fields) {
   );
 }
 
-async function openCredentials() {
+export async function openCredentials() {
   const dialog = $("#songCredsModal");
   if (!dialog) return;
   if ($("#songCredsStatus")) $("#songCredsStatus").textContent = "";

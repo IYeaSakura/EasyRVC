@@ -27,6 +27,7 @@ import {
 import { applyModelParams, currentModelId, forgetModelParams, rememberModelParams, updateActiveModelInfo } from "./models.js";
 import { restorePreferences, savePreferences } from "./prefs.js";
 import { activateTab } from "../nav.js";
+import { openSettingsSection } from "./settings.js";
 import { loadRecentSidebar, loadResearch } from "./research.js";
 
 const POLL_MS = 700;
@@ -523,7 +524,10 @@ export function bindConvertControls() {
     savePreferences();
     toast("已恢复该模型的推荐参数");
   });
-  $("#modelDetailsBtn").addEventListener("click", () => activateTab("about"));
+  $("#modelDetailsBtn").addEventListener("click", () => {
+    activateTab("settings");
+    openSettingsSection("models");
+  });
 }
 
 export function initConvertTab() {

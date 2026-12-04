@@ -16,6 +16,7 @@ export async function loadSystem(showToast = false) {
     state.models = Object.values(system.models || {});
     if ($("#aboutVersion")) $("#aboutVersion").textContent = `v${system.version || "1.0.0"}`;
     renderSystem();
+    document.dispatchEvent(new CustomEvent("easyrvc:system"));
     if (showToast) toast("模型状态已刷新", "success");
     return system;
   } catch (error) {

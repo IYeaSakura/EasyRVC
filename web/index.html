@@ -12,7 +12,8 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <script>try{document.documentElement.dataset.level=localStorage.getItem("easyrvc.uiLevel")==="expert"?"expert":"basic"}catch(e){document.documentElement.dataset.level="basic"}</script>
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
   <link rel="stylesheet" href="/static/theme.css?v=2" />
 </head>
 <body>
@@ -46,12 +47,16 @@
       <button class="tab" data-tab="songs">取歌</button>
       <button class="tab" data-tab="tts">TTS</button>
       <button class="tab" data-tab="research">记录 <span class="tab-count" id="tabCount">0</span></button>
-      <button class="tab" data-tab="about">关于</button>
+      <button class="tab" data-tab="settings">设置</button>
     </nav>
 
     <div class="top-actions">
       <div class="status-pill" id="gpuStatus" title="CUDA 状态">
         <span class="status-dot"></span><span id="gpuStatusText">检测中</span>
+      </div>
+      <div class="level-switch" id="levelSwitch" role="group" aria-label="界面档位" title="新手只显示常用参数，专业解锁全部参数">
+        <button type="button" class="is-active" data-level="basic">新手</button>
+        <button type="button" data-level="expert">专业</button>
       </div>
       <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换浅色/深色主题" title="切换浅色/深色主题"></button>
       <button class="icon-link" id="authButton" hidden>登录</button>
@@ -149,11 +154,15 @@
           <div class="params">
             <div class="slider-row"><div class="slider-label"><span>音高</span><small>PITCH</small></div><input type="range" id="pitch" min="-12" max="12" step="1" value="0" /><output id="pitchValue">0</output><span class="unit">st</span></div>
             <div class="slider-row"><div class="slider-label"><span>索引率</span><small>INDEX</small></div><input type="range" id="indexRate" min="0" max="1" step="0.05" value="0.3" /><output id="indexRateValue">0.30</output></div>
-            <div class="slider-row"><div class="slider-label"><span>保护</span><small>PROTECT</small></div><input type="range" id="protect" min="0" max="0.5" step="0.01" value="0.33" /><output id="protectValue">0.33</output></div>
-            <div class="slider-row"><div class="slider-label"><span>音量包络</span><small>RMS</small></div><input type="range" id="rmsMix" min="0" max="1" step="0.05" value="1" /><output id="rmsMixValue">1.00</output></div>
+            <div class="slider-row expert-only"><div class="slider-label"><span>保护</span><small>PROTECT</small></div><input type="range" id="protect" min="0" max="0.5" step="0.01" value="0.33" /><output id="protectValue">0.33</output></div>
+            <div class="slider-row expert-only"><div class="slider-label"><span>音量包络</span><small>RMS</small></div><input type="range" id="rmsMix" min="0" max="1" step="0.05" value="1" /><output id="rmsMixValue">1.00</output></div>
           </div>
 
-          <details class="advanced">
+          <p class="level-hint novice-only">默认参数已按当前模型推荐设置，拖入音频直接开始就行；想调 F0 算法、分段与保护率，切到
+            <button class="inline-link" id="hintToExpert" type="button">专业模式</button>。
+          </p>
+
+          <details class="advanced expert-only">
             <summary>高级参数</summary>
             <div class="advanced-grid">
               <div class="mini-field"><label for="f0Method">F0 算法</label><select id="f0Method"><option value="rmvpe">RMVPE · 推荐</option><option value="yin">YIN · 轻量</option></select></div>
@@ -165,7 +174,7 @@
           </details>
 
           <div class="action-row">
-            <button class="text-btn" id="clarityPreset">清晰优先</button>
+            <button class="text-btn expert-only" id="clarityPreset">清晰优先</button>
             <button class="text-btn" id="resetParams">模型推荐</button>
             <span class="preset-hint" id="presetHint">模型推荐参数</span>
             <button class="convert-btn" id="convertBtn"><span class="convert-btn-main">开始转换</span><span class="convert-btn-sub">本地推理</span><svg viewBox="0 0 24 24" fill="none"><path d="M5 12h14m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -314,26 +323,6 @@
           <div class="song-history" id="songHistory"><div class="empty-note">还没有取过歌</div></div>
         </section>
       </div>
-
-      <dialog class="modal" id="songCredsModal">
-        <div class="modal-head">
-          <h2>音源登录凭据</h2>
-          <button class="ghost-btn" id="songCredsClose" type="button">关闭</button>
-        </div>
-        <div class="modal-body">
-          <p class="muted creds-intro">
-            凭据只写入本机 <code>data/song_credentials.json</code>，不会上传到任何地方；
-            留空表示不修改，已配置的会显示掩码。可以直接粘贴浏览器里复制的 Cookie，
-            也可以填 <code>cookies.txt</code> 的路径。
-          </p>
-          <div class="creds-grid" id="songCredsFields"></div>
-          <div class="creds-actions">
-            <button class="convert-btn compact-btn" id="songCredsSave" type="button"><span class="convert-btn-main">保存</span></button>
-            <button class="ghost-btn" id="songCredsReset" type="button">全部清空</button>
-            <span class="panel-note" id="songCredsStatus"></span>
-          </div>
-        </div>
-      </dialog>
     </section>
 
     <!-- ============================ TTS ============================ -->
@@ -395,87 +384,200 @@
     </section>
 
     <!-- ============================ SETTINGS ============================ -->
-    <section class="tab-panel" id="tab-about">
-      <div class="page-head"><div><h1>关于</h1><p>项目信息、仓库地址、运行环境、接口与授权说明。</p></div></div>
-      <section class="panel about-panel">
-        <div class="about-intro">
-          <div>
-            <div class="about-kicker">PERSONAL AUDIO WORKBENCH</div>
-            <h2>EasyRVC <span id="aboutVersion">v1.0.0</span></h2>
-            <p>本地运行的 RVC 声音转换、人声分离与 TTS 工作台。模型、推理和文件都留在自己的机器上。</p>
-          </div>
-          <div class="about-links">
-            <a href="https://sakurain.net" target="_blank" rel="noreferrer"><strong>sakurain.net</strong><span>作者 · 项目主页</span></a>
-            <a href="https://github.com/IYeaSakura/EasyRVC" target="_blank" rel="noreferrer"><strong>GitHub</strong><span>主仓库 · IYeaSakura/EasyRVC</span></a>
-            <a href="https://gitee.com/IYeaSakura/ez-rvc" target="_blank" rel="noreferrer"><strong>Gitee</strong><span>国内镜像 · IYeaSakura/ez-rvc</span></a>
+    <section class="tab-panel" id="tab-settings">
+      <div class="page-head">
+        <div>
+          <h1>设置</h1>
+          <p>界面档位、音色模型、取歌凭据、中转节点与运行环境都集中在这里。</p>
+        </div>
+        <div class="page-head-actions">
+          <div class="level-switch level-switch-lg" data-level-switch role="group" aria-label="界面档位">
+            <button type="button" class="is-active" data-level="basic">新手</button>
+            <button type="button" data-level="expert">专业</button>
           </div>
         </div>
-        <div class="about-meta"><span>作者：IYeaSakura</span><span>应用代码：MIT</span><span>模型授权见下方说明</span></div>
-      </section>
-
-      <section class="panel relay-panel" id="relayPanel">
-        <div class="panel-head"><div>中转节点</div><span class="panel-note" id="relayState">未配置</span></div>
-        <div class="settings-body">
-          <p class="muted">本地算力节点主动连接公网 Relay，不需要开放入站端口。地址支持域名或 IP:端口。</p>
-          <div class="relay-form">
-            <div class="mini-field field-wide"><label for="relayUrl">Relay 地址</label><input id="relayUrl" placeholder="https://relay.example.com 或 http://1.2.3.4:8080" /></div>
-            <div class="mini-field"><label for="relayToken">Agent Token</label><input id="relayToken" type="password" autocomplete="new-password" placeholder="留空保留已保存的 Token" /></div>
-            <div class="mini-field"><label for="relayAgentId">Agent ID</label><input id="relayAgentId" placeholder="local-gpu" /></div>
-            <div class="mini-field"><label for="relayName">显示名称</label><input id="relayName" placeholder="本地 GPU" /></div>
-            <div class="mini-field"><label for="relayLocalUrl">本地 EasyRVC 地址</label><input id="relayLocalUrl" placeholder="http://127.0.0.1:7860" /><button class="text-btn" id="relayUseCurrent" type="button">使用当前页面地址</button></div>
-            <div class="mini-field"><label for="relayLocalKey">本地 API Key（可选）</label><input id="relayLocalKey" type="password" autocomplete="new-password" placeholder="本地也开公网模式时填写" /></div>
-          </div>
-          <label class="check-line"><input type="checkbox" id="relayEnabled" /> 保存后自动启动 Agent</label>
-          <label class="check-line"><input type="checkbox" id="relayNodeMode" /> 算力节点模式（锁定本地操作，只显示节点状态）</label>
-          <div class="relay-actions">
-            <button class="ghost-btn" id="relaySave">保存</button>
-            <button class="ghost-btn" id="relayTest">测试连接</button>
-            <button class="ghost-btn" id="relayStart">启动</button>
-            <button class="ghost-btn" id="relayStop">停止</button>
-          </div>
-          <div class="relay-message" id="relayMessage"></div>
-          <pre class="relay-log" id="relayLog"></pre>
-        </div>
-      </section>
-
-
-      <section class="panel">
-        <div class="panel-head"><div>模型导入</div><span class="panel-note">LOCAL .PTH</span></div>
-        <div class="settings-body">
-          <p class="muted">导入 RVC v2 的 <code>.pth</code>，可选配套 <code>.index</code>。导入后会出现在转换台、TTS 的音色模型列表中。</p>
-          <div class="relay-form model-import-form">
-            <div class="mini-field"><label for="importId">模型 ID</label><input id="importId" placeholder="my-voice（小写字母/数字/-）" /></div>
-            <div class="mini-field"><label for="importName">显示名称</label><input id="importName" placeholder="我的音色" /></div>
-            <div class="mini-field"><label for="importPth">RVC 权重 .pth</label><input id="importPth" type="file" accept=".pth" /></div>
-            <div class="mini-field"><label for="importIndex">索引 .index（可选）</label><input id="importIndex" type="file" accept=".index" /></div>
-            <div class="mini-field field-wide"><label for="importDesc">描述</label><input id="importDesc" placeholder="音色、来源、用途…" /></div>
-            <div class="mini-field field-wide"><label for="importLicense">授权说明</label><input id="importLicense" placeholder="例如：个人非商业，仅本地使用" /></div>
-          </div>
-          <div class="relay-actions"><button class="convert-btn import-btn" id="importModelBtn"><span class="convert-btn-main">导入模型</span><span class="convert-btn-sub">校验后写入 models/imported</span></button></div>
-          <div class="relay-message" id="importMessage"></div>
-        </div>
-      </section>
-
-      <div class="settings-grid">
-        <section class="panel"><div class="panel-head"><div>运行环境</div></div><div class="settings-body" id="aboutRuntime"><p>正在检测本机设备…</p></div></section>
-        <section class="panel"><div class="panel-head"><div>接口</div></div><div class="settings-body api-list"><p><code>POST /api/convert</code> 离线转换</p><p><code>POST /api/separate</code> 人声分离</p><p><code>POST /api/tts</code> 文转声</p><p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p></div></section>
       </div>
-      <section class="panel" id="authKeysPanel" hidden>
-        <div class="panel-head"><div>API 密钥</div><div class="key-actions"><button class="text-btn" id="createKey">生成密钥</button><button class="text-btn" id="logoutButton">退出登录</button></div></div>
-        <div class="settings-body">
-          <p class="muted">把密钥放在 <code>Authorization: Bearer &lt;key&gt;</code> 或 <code>X-API-Key</code>。密钥只在生成时显示一次。</p>
-          <div class="key-create-row"><input id="keyName" placeholder="密钥名称，例如 我的脚本" /><button class="ghost-btn" id="createKeyInline">生成</button></div>
-          <div id="newKeyBox" class="new-key" hidden><code id="newKeyValue"></code><button class="text-btn" id="copyKey">复制</button></div>
-          <div id="keyList" class="key-list"></div>
+
+      <div class="settings-layout">
+        <nav class="settings-nav" id="settingsNav" aria-label="设置分区">
+          <button type="button" class="is-active" data-section="start"><span>起步</span><small>START</small></button>
+          <button type="button" data-section="models"><span>音色模型</span><small>VOICE</small></button>
+          <button type="button" data-section="songs"><span>取歌音源</span><small>SONG</small></button>
+          <button type="button" data-section="relay"><span>中转节点</span><small>RELAY</small></button>
+          <button type="button" data-section="system"><span>运行环境</span><small>SYSTEM</small></button>
+          <button type="button" data-section="advanced" class="expert-only"><span>接口与调试</span><small>API</small></button>
+          <button type="button" data-section="about"><span>关于</span><small>ABOUT</small></button>
+        </nav>
+
+        <div class="settings-panels">
+          <!-- ---------- 起步 ---------- -->
+          <div class="settings-panel" data-settings-panel="start">
+            <section class="panel">
+              <div class="panel-head"><div>界面档位</div><span class="panel-note" id="levelState">新手</span></div>
+              <div class="settings-body">
+                <p class="muted">新手档只留常用参数，避免一屏全是滑块；专业档解锁 F0 算法、重复运行、长音频分段、保护率与音量包络。切换立刻生效，并记住选择。</p>
+                <div class="level-cards">
+                  <button class="level-card is-active" data-level="basic" type="button">
+                    <strong>新手</strong>
+                    <span>选模型 → 拖音频 → 开始转换。参数已按模型推荐预设，不用管滑块。</span>
+                  </button>
+                  <button class="level-card" data-level="expert" type="button">
+                    <strong>专业</strong>
+                    <span>全部参数可见：F0 算法、重复运行、分段策略、保护率、音量包络。</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><div>当前状态</div><span class="panel-note">OVERVIEW</span></div>
+              <div class="settings-body"><div class="overview-grid" id="settingsOverview"><p class="muted">正在检测…</p></div></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><div>三步上手</div><span class="panel-note">QUICK START</span></div>
+              <div class="settings-body">
+                <ol class="steps-list">
+                  <li><strong>选音色</strong><span>转换台右上角切换模型；还没有自己的音色就去「音色模型」导入 .pth。</span></li>
+                  <li><strong>给音频</strong><span>拖入 10–60 秒干声，或整首歌自动分离人声与伴奏；没有素材就去「取歌」搜。</span></li>
+                  <li><strong>开转换</strong><span>点「开始转换」，进度、日志、结果都在同一页，完成后可 A/B 试听并下载 WAV / MP3。</span></li>
+                </ol>
+                <div class="relay-actions">
+                  <button class="ghost-btn" id="settingsGotoConvert" type="button">去转换台</button>
+                  <button class="ghost-btn" id="settingsGotoSongs" type="button">去取歌</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ---------- 音色模型 ---------- -->
+          <div class="settings-panel" data-settings-panel="models" hidden>
+            <section class="panel">
+              <div class="panel-head"><div>可用模型</div><span class="panel-note" id="settingsModelState">—</span></div>
+              <div class="settings-body"><div class="overview-grid" id="settingsModels"><p class="muted">正在读取…</p></div></div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><div>导入模型</div><span class="panel-note">LOCAL .PTH</span></div>
+              <div class="settings-body">
+                <p class="muted">导入 RVC v2 的 <code>.pth</code>，可选配套 <code>.index</code>。导入后会出现在转换台、TTS 的音色模型列表中。</p>
+                <div class="relay-form model-import-form">
+                  <div class="mini-field"><label for="importId">模型 ID</label><input id="importId" placeholder="my-voice（小写字母/数字/-）" /></div>
+                  <div class="mini-field"><label for="importName">显示名称</label><input id="importName" placeholder="我的音色" /></div>
+                  <div class="mini-field"><label for="importPth">RVC 权重 .pth</label><input id="importPth" type="file" accept=".pth" /></div>
+                  <div class="mini-field"><label for="importIndex">索引 .index（可选）</label><input id="importIndex" type="file" accept=".index" /></div>
+                  <div class="mini-field field-wide"><label for="importDesc">描述</label><input id="importDesc" placeholder="音色、来源、用途…" /></div>
+                  <div class="mini-field field-wide"><label for="importLicense">授权说明</label><input id="importLicense" placeholder="例如：个人非商业，仅本地使用" /></div>
+                </div>
+                <div class="relay-actions"><button class="convert-btn import-btn" id="importModelBtn"><span class="convert-btn-main">导入模型</span><span class="convert-btn-sub">校验后写入 models/imported</span></button></div>
+                <div class="relay-message" id="importMessage"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ---------- 取歌音源 ---------- -->
+          <div class="settings-panel" data-settings-panel="songs" hidden>
+            <section class="panel">
+              <div class="panel-head"><div>取歌与登录凭据</div><span class="panel-note" id="settingsSongState">—</span></div>
+              <div class="settings-body">
+                <p class="muted">凭据只保存在本机 <code>data/song_credentials.json</code>，用来取 VIP / 会员曲目；WebUI 保存的值优先于环境变量，清除后回退到 <code>EASYRVC_*</code>。</p>
+                <div class="overview-grid" id="settingsSongSources"><p class="muted">正在读取音源…</p></div>
+                <div class="relay-actions">
+                  <button class="ghost-btn" id="settingsSongCreds" type="button">打开登录凭据</button>
+                  <button class="ghost-btn" id="settingsOpenSongs" type="button">去取歌</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ---------- 中转节点 ---------- -->
+          <div class="settings-panel" data-settings-panel="relay" hidden>
+            <section class="panel relay-panel" id="relayPanel">
+              <div class="panel-head"><div>中转节点</div><span class="panel-note" id="relayState">未配置</span></div>
+              <div class="settings-body">
+                <p class="muted">本地算力节点主动连接公网 Relay，不需要开放入站端口。地址支持域名或 IP:端口。</p>
+                <div class="relay-form">
+                  <div class="mini-field field-wide"><label for="relayUrl">Relay 地址</label><input id="relayUrl" placeholder="https://relay.example.com 或 http://1.2.3.4:8080" /></div>
+                  <div class="mini-field"><label for="relayToken">Agent Token</label><input id="relayToken" type="password" autocomplete="new-password" placeholder="留空保留已保存的 Token" /></div>
+                  <div class="mini-field"><label for="relayAgentId">Agent ID</label><input id="relayAgentId" placeholder="local-gpu" /></div>
+                  <div class="mini-field"><label for="relayName">显示名称</label><input id="relayName" placeholder="本地 GPU" /></div>
+                  <div class="mini-field"><label for="relayLocalUrl">本地 EasyRVC 地址</label><input id="relayLocalUrl" placeholder="http://127.0.0.1:7860" /><button class="text-btn" id="relayUseCurrent" type="button">使用当前页面地址</button></div>
+                  <div class="mini-field"><label for="relayLocalKey">本地 API Key（可选）</label><input id="relayLocalKey" type="password" autocomplete="new-password" placeholder="本地也开公网模式时填写" /></div>
+                </div>
+                <label class="check-line"><input type="checkbox" id="relayEnabled" /> 保存后自动启动 Agent</label>
+                <label class="check-line"><input type="checkbox" id="relayNodeMode" /> 算力节点模式（锁定本地操作，只显示节点状态）</label>
+                <div class="relay-actions">
+                  <button class="ghost-btn" id="relaySave">保存</button>
+                  <button class="ghost-btn" id="relayTest">测试连接</button>
+                  <button class="ghost-btn" id="relayStart">启动</button>
+                  <button class="ghost-btn" id="relayStop">停止</button>
+                </div>
+                <div class="relay-message" id="relayMessage"></div>
+                <pre class="relay-log" id="relayLog"></pre>
+              </div>
+            </section>
+          </div>
+
+          <!-- ---------- 运行环境 ---------- -->
+          <div class="settings-panel" data-settings-panel="system" hidden>
+            <section class="panel">
+              <div class="panel-head"><div>运行环境</div><span class="panel-note">RUNTIME</span></div>
+              <div class="settings-body" id="aboutRuntime"><p class="muted">正在检测本机设备…</p></div>
+            </section>
+
+            <section class="panel" id="authKeysPanel" hidden>
+              <div class="panel-head"><div>API 密钥</div><div class="key-actions"><button class="text-btn" id="createKey">生成密钥</button><button class="text-btn" id="logoutButton">退出登录</button></div></div>
+              <div class="settings-body">
+                <p class="muted">把密钥放在 <code>Authorization: Bearer &lt;key&gt;</code> 或 <code>X-API-Key</code>。密钥只在生成时显示一次。</p>
+                <div class="key-create-row"><input id="keyName" placeholder="密钥名称，例如 我的脚本" /><button class="ghost-btn" id="createKeyInline">生成</button></div>
+                <div id="newKeyBox" class="new-key" hidden><code id="newKeyValue"></code><button class="text-btn" id="copyKey">复制</button></div>
+                <div id="keyList" class="key-list"></div>
+              </div>
+            </section>
+          </div>
+
+          <!-- ---------- 接口与调试 ---------- -->
+          <div class="settings-panel" data-settings-panel="advanced" hidden>
+            <section class="panel">
+              <div class="panel-head"><div>接口</div><span class="panel-note">HTTP API</span></div>
+              <div class="settings-body api-list">
+                <p><code>POST /api/convert</code> 离线转换</p>
+                <p><code>POST /api/separate</code> 人声分离</p>
+                <p><code>POST /api/tts</code> 文转声</p>
+                <p><code>POST /api/songs/search</code> 取歌搜索</p>
+                <p><code>PUT /api/songs/credentials</code> 音源凭据</p>
+                <p><a href="/docs" target="_blank" rel="noreferrer">完整 API 文档 →</a></p>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><div>调试日志</div><div class="key-actions"><span class="panel-note" id="debugLevel">—</span><button class="text-btn" id="debugRefresh">刷新</button><a class="text-btn" href="/api/debug/logs/download" download>下载</a></div></div>
+              <div class="settings-body"><p class="muted">包含请求、任务、模型加载、分离和错误堆栈。设置 <code>EASYRVC_LOG_LEVEL=DEBUG</code> 可输出更详细日志。</p><pre class="debug-log" id="debugLog">点击刷新读取日志…</pre></div>
+            </section>
+          </div>
+
+          <!-- ---------- 关于 ---------- -->
+          <div class="settings-panel" data-settings-panel="about" hidden>
+            <section class="panel about-panel">
+              <div class="about-intro">
+                <div>
+                  <div class="about-kicker">PERSONAL AUDIO WORKBENCH</div>
+                  <h2>EasyRVC <span id="aboutVersion">v1.0.0</span></h2>
+                  <p>本地运行的 RVC 声音转换、人声分离、取歌与 TTS 工作台。模型、推理和文件都留在自己的机器上。</p>
+                </div>
+                <div class="about-links">
+                  <a href="https://sakurain.net" target="_blank" rel="noreferrer"><strong>sakurain.net</strong><span>作者 · 项目主页</span></a>
+                  <a href="https://github.com/IYeaSakura/EasyRVC" target="_blank" rel="noreferrer"><strong>GitHub</strong><span>主仓库 · IYeaSakura/EasyRVC</span></a>
+                  <a href="https://gitee.com/IYeaSakura/ez-rvc" target="_blank" rel="noreferrer"><strong>Gitee</strong><span>国内镜像 · IYeaSakura/ez-rvc</span></a>
+                </div>
+              </div>
+              <div class="about-meta"><span>作者：IYeaSakura</span><span>应用代码：MIT</span><span>模型授权见下方说明</span></div>
+            </section>
+
+            <section class="panel"><div class="panel-head"><div>授权与致谢</div><span class="panel-note">LICENSE</span></div><div class="settings-body"><p>大肥鱼模型：FeiyuVoice-RVC v2，仅限个人非商业使用，详见 <code>models/feiyu/NOTICE.md</code>。</p><p>二次元模型：CC-BY-NC 4.0，角色/语音版权归原权利方，仅限非商业二次创作，详见 <code>models/anime/NOTICE.md</code>。</p><p>Demucs htdemucs 权重按上游研究/非商业条款使用。EasyRVC 应用代码 MIT。</p></div></section>
+          </div>
         </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head"><div>调试日志</div><div class="key-actions"><span class="panel-note" id="debugLevel">—</span><button class="text-btn" id="debugRefresh">刷新</button><a class="text-btn" href="/api/debug/logs/download" download>下载</a></div></div>
-        <div class="settings-body"><p class="muted">包含请求、任务、模型加载、分离和错误堆栈。设置 <code>EASYRVC_LOG_LEVEL=DEBUG</code> 可输出更详细日志。</p><pre class="debug-log" id="debugLog">点击刷新读取日志…</pre></div>
-      </section>
-
-      <section class="panel"><div class="panel-head"><div>授权与致谢</div></div><div class="settings-body"><p>大肥鱼模型：FeiyuVoice-RVC v2，仅限个人非商业使用，详见 <code>models/feiyu/NOTICE.md</code>。</p><p>二次元模型：CC-BY-NC 4.0，角色/语音版权归原权利方，仅限非商业二次创作，详见 <code>models/anime/NOTICE.md</code>。</p><p>Demucs htdemucs 权重按上游研究/非商业条款使用。EasyRVC 应用代码 MIT。</p></div></section>
+      </div>
     </section>
   </main>
 
@@ -495,6 +597,26 @@
     </form>
   </div>
 
+  <dialog class="modal" id="songCredsModal">
+    <div class="modal-head">
+      <h2>音源登录凭据</h2>
+      <button class="ghost-btn" id="songCredsClose" type="button">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="muted creds-intro">
+        凭据只写入本机 <code>data/song_credentials.json</code>，不会上传到任何地方；
+        留空表示不修改，已配置的会显示掩码。可以直接粘贴浏览器里复制的 Cookie，
+        也可以填 <code>cookies.txt</code> 的路径。
+      </p>
+      <div class="creds-grid" id="songCredsFields"></div>
+      <div class="creds-actions">
+        <button class="convert-btn compact-btn" id="songCredsSave" type="button"><span class="convert-btn-main">保存</span></button>
+        <button class="ghost-btn" id="songCredsReset" type="button">全部清空</button>
+        <span class="panel-note" id="songCredsStatus"></span>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="modal node-task-dialog" id="nodeTaskDialog">
     <div class="modal-head"><div><h2 id="nodeDialogTitle">远端任务</h2></div><button class="ghost-btn" id="nodeDialogClose">关闭</button></div>
     <div class="modal-body">
@@ -511,6 +633,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=7"></script>
+  <script type="module" src="/static/js/main.js?v=9"></script>
 </body>
 </html>
