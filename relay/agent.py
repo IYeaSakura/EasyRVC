@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -198,6 +199,7 @@ class Agent:
                 return response.json()["job"]
             finally:
                 input_path.unlink(missing_ok=True)
+                shutil.rmtree(input_path.parent, ignore_errors=True)
 
         if kind == "tts":
             form = {
@@ -238,6 +240,7 @@ class Agent:
             return response.json()["job"]
         finally:
             input_path.unlink(missing_ok=True)
+            shutil.rmtree(input_path.parent, ignore_errors=True)
 
     def download_input(self, task: dict[str, Any]) -> Path:
         url = self.relay + task.get("input_url", "")
