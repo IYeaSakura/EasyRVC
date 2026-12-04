@@ -163,6 +163,23 @@ api.register(app)
 
 
 @app.middleware("http")
+async def static_cache_middleware(request: Request, call_next):
+    """Make the browser re-validate the front-end assets.
+
+    The JavaScript modules are imported with static specifiers, so a query
+    string on ``main.js`` cannot bust the cache of the modules it imports.
+    ``no-cache`` does not forbid caching, it only requires revalidation: the
+    answer is a cheap 304 while nothing changed and a fresh 200 as soon as a
+    file is edited.
+    """
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/") and path.endswith((".js", ".css", ".html", ".svg")):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
+@app.middleware("http")
 async def request_log_middleware(request: Request, call_next):
     started = time.perf_counter()
     try:

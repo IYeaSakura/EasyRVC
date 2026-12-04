@@ -61,6 +61,9 @@ class Asset:
     size: int
     sha256: str | None = None
     note: str = ""
+    #: Lower bound used when ``size`` is unknown (0). Keeps small but
+    #: essential files (the RoFormer network configurations) checkable.
+    min_size: int = 100_000
     #: ``{hf}`` is replaced by :func:`hf_endpoint` at request time.
     mirrors: tuple[str, ...] = ()
 
@@ -157,8 +160,36 @@ ASSETS: tuple[Asset, ...] = (
         sha256=None,
         note="频带切分 + 线性注意力，显存友好",
         mirrors=(
-            "{hf}/empz/mel_band_roformers/resolve/main/"
-            "mel_band_roformer_vocals.ckpt",
+            "{hf}/Pragmaticl/music-source-separation-training-model/resolve/main/"
+            "model_mel_band_roformer_ep_3005_sdr_11.4360.ckpt",
+        ),
+    ),
+    Asset(
+        id="separator_bs_roformer_config",
+        label="BS-RoFormer 网络配置",
+        group="separator",
+        path=separator_dir() / "bs_roformer.yaml",
+        size=0,
+        min_size=500,
+        sha256=None,
+        note="RoFormer 的网络结构由同名 yaml 决定，缺了无法加载权重",
+        mirrors=(
+            "{hf}/Pragmaticl/music-source-separation-training-model/resolve/main/"
+            "model_bs_roformer_ep_317_sdr_12.9755.yaml",
+        ),
+    ),
+    Asset(
+        id="separator_melband_config",
+        label="Mel-Band RoFormer 网络配置",
+        group="separator",
+        path=separator_dir() / "mel_band_roformer.yaml",
+        size=0,
+        min_size=500,
+        sha256=None,
+        note="RoFormer 的网络结构由同名 yaml 决定，缺了无法加载权重",
+        mirrors=(
+            "{hf}/Pragmaticl/music-source-separation-training-model/resolve/main/"
+            "model_mel_band_roformer_ep_3005_sdr_11.4360.yaml",
         ),
     ),
 )
@@ -186,9 +217,19 @@ def sha256_file(path: Path) -> str:
 
 
 def is_installed(asset: Asset) -> bool:
-    """Cheap check (size only); the hash is verified once, after downloading."""
+    """Cheap check (size only); the hash is verified once, after downloading.
+
+    An asset with ``size == 0`` has no known size (the RoFormer checkpoints
+    are hosted outside the model repository), so only the presence and a
+    sane minimum size are checked.
+    """
     try:
-        return asset.path.is_file() and asset.path.stat().st_size == asset.size
+        if not asset.path.is_file():
+            return False
+        actual = asset.path.stat().st_size
+        if asset.size:
+            return actual == asset.size
+        return actual >= asset.min_size
     except OSError:
         return False
 
