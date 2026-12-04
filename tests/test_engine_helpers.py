@@ -6,7 +6,6 @@ import unittest
 
 import numpy as np
 
-from app.config import MAX_RUNS
 from app.engine import ConversionRequest, RVCEngine
 
 
@@ -65,10 +64,8 @@ class RequestDefaultsTests(unittest.TestCase):
         from pathlib import Path
 
         request = ConversionRequest(input_path=Path("in.wav"), output_path=Path("out.wav"))
-        self.assertEqual(request.runs, 1)
         self.assertEqual(request.segment_action, "merge")
         self.assertEqual(request.f0_method, "rmvpe")
-        self.assertLessEqual(MAX_RUNS, 9)
 
 
 if __name__ == "__main__":

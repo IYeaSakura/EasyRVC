@@ -17,7 +17,6 @@ export function savePreferences() {
   savePrefs({
     device: currentDevice(),
     f0: currentF0(),
-    runs: $("#runs").value,
     f0Method: $("#f0Method").value,
     model: $("#modelSelect").value,
     mode: state.keepAccompaniment ? "song" : "vocal",
@@ -32,7 +31,6 @@ export function restorePreferences() {
   setDevice(prefs.device === "cpu" ? "cpu" : "gpu");
   if (prefs.f0 === "gpu" && currentDevice() === "gpu") setF0("gpu");
   else setF0("cpu");
-  if (prefs.runs !== undefined) $("#runs").value = prefs.runs;
   if (prefs.f0Method && !$(`#f0Method option[value="${prefs.f0Method}"]`)?.disabled) {
     $("#f0Method").value = prefs.f0Method;
   }

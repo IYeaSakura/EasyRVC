@@ -22,9 +22,6 @@ MAX_UPLOAD_BYTES = int(os.environ.get("EASYRVC_MAX_UPLOAD_MB", "80")) * 1024 * 1
 MAX_MODEL_BYTES = int(os.environ.get("EASYRVC_MAX_MODEL_MB", "1200")) * 1024 * 1024
 MODEL_IMPORT_DIR = MODELS_DIR / "imported"
 MAX_DURATION_SECONDS = float(os.environ.get("EASYRVC_MAX_DURATION", "600"))
-DEFAULT_RUNS = int(os.environ.get("EASYRVC_DEFAULT_RUNS", "1"))
-# Upper bound for repeated benchmark runs; the API and the engine share it.
-MAX_RUNS = 9
 
 SUPPORTED_EXTENSIONS = {
     ".wav": "audio/wav",

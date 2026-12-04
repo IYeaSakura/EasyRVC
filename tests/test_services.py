@@ -61,7 +61,6 @@ class ConversionSettingsTests(unittest.TestCase):
             ({"protect": 0.9}, 422),
             ({"rms_mix": -0.1}, 422),
             ({"f0_method": "crepe"}, 422),
-            ({"runs": 0}, 422),
             ({"vocal_gain_db": 20}, 422),
             ({"segment_seconds": 45}, 422),
             ({"segment_action": "split"}, 422),
@@ -104,10 +103,9 @@ class ConversionSettingsTests(unittest.TestCase):
         self.assertFalse(settings.keep_accompaniment)
 
     def test_job_kwargs_expose_every_validated_field(self) -> None:
-        settings = ConversionSettings.build(pitch=4, runs=2, segment_seconds=0)
+        settings = ConversionSettings.build(pitch=4, segment_seconds=0)
         kwargs = settings.as_job_kwargs()
         self.assertEqual(kwargs["pitch"], 4)
-        self.assertEqual(kwargs["runs"], 2)
         self.assertEqual(kwargs["segment_seconds"], 0)
         self.assertIs(kwargs["model"], settings.model)
         self.assertNotIn("model_id", kwargs)

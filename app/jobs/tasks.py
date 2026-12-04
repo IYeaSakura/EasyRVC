@@ -79,7 +79,6 @@ class ConvertTask(TaskRunner):
             protect=float(params.get("protect", 0.33)),
             rms_mix=float(params.get("rms_mix", 1.0)),
             f0_method=str(params.get("f0_method", "rmvpe")),
-            runs=int(params.get("runs", 1)),
             model_id=str(context.job["model_id"]),
             keep_accompaniment=bool(params.get("keep_accompaniment", True)),
             vocal_gain_db=float(params.get("vocal_gain_db", 0.0)),

@@ -8,7 +8,6 @@ export const DEFAULTS = {
   indexRate: 0.3,
   protect: 0.33,
   rmsMix: 1.0,
-  runs: "1",
   f0Method: "rmvpe",
 };
 

@@ -19,7 +19,6 @@ from . import separator
 from .logging_setup import LOGGER
 from .config import (
     MAX_DURATION_SECONDS,
-    MAX_RUNS,
     ModelState,
     base_asset_status,
     get_model,
@@ -48,7 +47,6 @@ class ConversionRequest:
     protect: float = 0.33
     rms_mix: float = 1.0
     f0_method: str = "rmvpe"
-    runs: int = 1
     model_id: str = "feiyu"
     keep_accompaniment: bool = True
     vocal_gain_db: float = 0.0
@@ -496,8 +494,6 @@ class RVCEngine:
         progress: ProgressFn | None = None,
         cancel: CancelFn | None = None,
     ) -> ConversionResult:
-        if request.runs < 1 or request.runs > MAX_RUNS:
-            raise EngineError(f"重复运行次数必须在 1–{MAX_RUNS} 之间")
         if request.device not in ("gpu", "cpu"):
             raise EngineError("device 必须是 gpu 或 cpu")
         if request.f0_method not in ("rmvpe", "yin"):
@@ -576,18 +572,16 @@ class RVCEngine:
         runs: list[dict[str, Any]] = []
         output: np.ndarray | None = None
         output_sr = int(loaded.extra.get("sample_rate") or 40000)
-        total_runs = int(request.runs)
         progress_base = 0.48 if separation else 0.18
         progress_span = 0.42 if separation else 0.72
         segment_plan = self._plan_segments(
             audio, 16000, int(request.segment_seconds)
         )
-        total_units = max(1, len(segment_plan) * total_runs)
+        total_units = max(1, len(segment_plan))
         segment_outputs: list[tuple[int, int, np.ndarray]] = []
 
-        for unit_index in range(total_units):
-            segment_index = unit_index // total_runs
-            run_index = unit_index % total_runs
+        for segment_index in range(total_units):
+            unit_index = segment_index
             seg_start, seg_end = segment_plan[segment_index]
             segment_audio = audio[seg_start:seg_end]
             segment_duration = (seg_end - seg_start) / 16000.0
@@ -596,8 +590,7 @@ class RVCEngine:
                 progress(
                     "f0",
                     progress_base + progress_span * unit_index / total_units,
-                    f"第 {segment_index + 1}/{len(segment_plan)} 段 · "
-                    f"第 {run_index + 1}/{total_runs} 次：提取音高并转换…",
+                    f"第 {segment_index + 1}/{len(segment_plan)} 段 · 提取音高并转换…",
                 )
             vc = loaded.converter.vc
             vc.metrics = {}
@@ -607,7 +600,6 @@ class RVCEngine:
                 fraction: float,
                 unit_index: int = unit_index,
                 segment_index: int = segment_index,
-                run_index: int = run_index,
             ) -> None:
                 if cancel is not None and cancel():
                     raise ConversionCancelled("任务已取消")
@@ -618,8 +610,7 @@ class RVCEngine:
                     progress(
                         "inference",
                         mapped,
-                        f"第 {segment_index + 1}/{len(segment_plan)} 段 · "
-                        f"第 {run_index + 1}/{total_runs} 次：声码器推理 {fraction * 100:.0f}%",
+                        f"第 {segment_index + 1}/{len(segment_plan)} 段 · 声码器推理 {fraction * 100:.0f}%",
                     )
 
             vc.progress_callback = on_fraction
@@ -676,11 +667,9 @@ class RVCEngine:
                     "模型输出为静音或无效波形。请检查 ContentVec 权重是否完整，"
                     "或尝试重新下载模型资源。"
                 )
-            if run_index == 0:
-                segment_outputs.append((seg_start, seg_end, converted))
+            segment_outputs.append((seg_start, seg_end, converted))
             stage_metrics = dict(vc.metrics or {})
             metrics = {
-                "run": run_index + 1,
                 "unit": unit_index + 1,
                 "segment": segment_index + 1,
                 "segment_start_s": round(seg_start / 16000.0, 3),
@@ -713,8 +702,7 @@ class RVCEngine:
                     "inference",
                     progress_base
                     + progress_span * (unit_index + 1) / total_units,
-                    f"第 {segment_index + 1}/{len(segment_plan)} 段 · "
-                    f"第 {run_index + 1}/{total_runs} 次完成（{elapsed:.2f}s）",
+                    f"第 {segment_index + 1}/{len(segment_plan)} 段完成（{elapsed:.2f}s）",
                 )
 
         if not segment_outputs:
@@ -811,7 +799,7 @@ class RVCEngine:
             "segment_count": len(segment_plan),
             "segment_action": request.segment_action,
             "segment_files": segment_files,
-            "runs": total_runs,
+            "runs": 1,
             "elapsed_mean_s": round(sum(totals) / len(totals), 3) if totals else None,
             "elapsed_min_s": round(best, 3) if best else None,
             "rtf": round(elapsed_all / duration, 4) if duration else None,
@@ -852,7 +840,6 @@ class RVCEngine:
                 "protect": float(request.protect),
                 "rms_mix": float(request.rms_mix),
                 "f0_method": request.f0_method,
-                "runs": total_runs,
                 "keep_accompaniment": separation is not None,
                 "vocal_gain_db": float(request.vocal_gain_db),
                 "accompaniment_gain_db": float(request.accompaniment_gain_db),

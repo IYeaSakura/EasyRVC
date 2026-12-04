@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import separator
-from ..config import DEFAULT_MODEL_ID, MAX_RUNS, ModelState, get_model
+from ..config import DEFAULT_MODEL_ID, ModelState, get_model
 from .errors import ServiceError
 
 
@@ -24,7 +24,6 @@ class ConversionSettings:
     protect: float
     rms_mix: float
     f0_method: str
-    runs: int
     keep_accompaniment: bool
     vocal_gain_db: float
     accompaniment_gain_db: float
@@ -43,7 +42,6 @@ class ConversionSettings:
         protect: float = 0.33,
         rms_mix: float = 1.0,
         f0_method: str = "rmvpe",
-        runs: int = 1,
         model_id: str = DEFAULT_MODEL_ID,
         keep_accompaniment: bool = True,
         vocal_gain_db: float = 0.0,
@@ -67,8 +65,6 @@ class ConversionSettings:
             raise ServiceError("RMS 混合必须在 0 到 1 之间", 422)
         if f0_method not in ("rmvpe", "yin"):
             raise ServiceError("f0_method 必须是 rmvpe 或 yin", 422)
-        if not (1 <= int(runs) <= MAX_RUNS):
-            raise ServiceError(f"重复运行次数必须是 1 到 {MAX_RUNS}", 422)
         if not (-12 <= float(vocal_gain_db) <= 12) or not (
             -12 <= float(accompaniment_gain_db) <= 12
         ):
@@ -98,7 +94,6 @@ class ConversionSettings:
             protect=float(protect),
             rms_mix=float(rms_mix),
             f0_method=f0_method,
-            runs=int(runs),
             keep_accompaniment=bool(keep_accompaniment),
             vocal_gain_db=float(vocal_gain_db),
             accompaniment_gain_db=float(accompaniment_gain_db),
@@ -117,7 +112,6 @@ class ConversionSettings:
             "protect": self.protect,
             "rms_mix": self.rms_mix,
             "f0_method": self.f0_method,
-            "runs": self.runs,
             "keep_accompaniment": self.keep_accompaniment,
             "vocal_gain_db": self.vocal_gain_db,
             "accompaniment_gain_db": self.accompaniment_gain_db,

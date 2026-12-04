@@ -105,7 +105,6 @@ export async function startConversion() {
   form.append("protect", $("#protect").value);
   form.append("rms_mix", $("#rmsMix").value);
   form.append("f0_method", $("#f0Method").value);
-  form.append("runs", $("#runs").value);
   form.append("model_id", model.id);
   form.append("keep_accompaniment", state.keepAccompaniment ? "true" : "false");
   form.append("segment_seconds", $("#segmentSeconds").value);
@@ -308,7 +307,7 @@ export function renderResult(job) {
 
   const total = metrics.total_s ?? metrics.elapsed_mean_s ?? job.elapsed;
   const values = [
-    ["总耗时", fmt.sec(total), metrics.keep_accompaniment ? "含分离 + 混音" : `${metrics.runs || 1} run${Number(metrics.runs || 1) > 1 ? "s" : ""}`],
+    ["总耗时", fmt.sec(total), metrics.keep_accompaniment ? "含分离 + 混音" : "纯人声转换"],
     ["RTF", fmt.rtf(metrics.rtf), metrics.keep_accompaniment ? "端到端 · 含分离" : "越低越快"],
     ["Speed", metrics.speed_x ? `${metrics.speed_x}×` : "—", "音频 / 总耗时"],
     ["峰值显存", fmt.mb(metrics.peak_vram_mb), metrics.device === "gpu" ? "allocated" : "CPU 模式"],
@@ -355,26 +354,6 @@ export function renderResult(job) {
     segmentBlock.hidden = true;
   }
 
-  const runs = job.runs || [];
-  const block = $("#benchmarkBlock");
-  if (runs.length > 1) {
-    block.hidden = false;
-    $("#benchmarkTable tbody").innerHTML = runs
-      .map(
-        (run) => `
-        <tr>
-          <td>${run.run || "—"}</td>
-          <td>${fmt.sec(run.elapsed_s, 3)}</td>
-          <td>${fmt.rtf(run.rtf)}</td>
-          <td>${fmt.sec(run.f0_s, 3)}</td>
-          <td>${fmt.sec(run.inference_s, 3)}</td>
-          <td>${fmt.mb(run.peak_vram_mb)}</td>
-        </tr>`,
-      )
-      .join("");
-  } else {
-    block.hidden = true;
-  }
   $("#cancelBtn").disabled = false;
   $("#elapsed").textContent = fmt.clock(job.elapsed || 0);
   setStepper(1, "转换完成");
@@ -492,9 +471,7 @@ export function bindConvertControls() {
       rememberModelParams();
     });
   });
-  ["#runs", "#f0Method"].forEach((selector) =>
-    $(selector).addEventListener("change", savePreferences),
-  );
+  $("#f0Method").addEventListener("change", savePreferences);
   ["#segmentSeconds", "#segmentAction"].forEach((selector) => {
     $(selector).addEventListener("change", () => {
       updateSegmentHint();
@@ -517,7 +494,6 @@ export function bindConvertControls() {
   $("#resetParams").addEventListener("click", () => {
     forgetModelParams();
     applyModelParams(currentModelId());
-    $("#runs").value = DEFAULTS.runs;
     $("#f0Method").value = state.system?.runtime?.assets?.rmvpe?.ready
       ? DEFAULTS.f0Method
       : "yin";

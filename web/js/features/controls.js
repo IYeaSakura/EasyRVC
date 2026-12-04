@@ -58,15 +58,9 @@ export function setMode(mode) {
 
 export function updateSegmentHint() {
   const seconds = Number($("#segmentSeconds").value || 0);
-  const runs = $("#runs");
   if (seconds > 0) {
-    runs.value = "1";
-    runs.disabled = true;
-    runs.title = "分段模式固定 1 次运行，避免重复处理所有分段";
     $("#segmentHint").textContent = `每段约 ${seconds}s；优先在低能量处切开，逐段 RVC 后按时间轴合并。`;
   } else {
-    runs.disabled = false;
-    runs.title = "";
     $("#segmentHint").textContent =
       "长音频会优先在低能量处切开，逐段转换后合并；可选同时保留每段文件。";
   }
@@ -86,7 +80,6 @@ export function readParams() {
     protect: $("#protect").value,
     rms_mix: $("#rmsMix").value,
     f0_method: $("#f0Method").value,
-    runs: $("#runs").value,
     segment_seconds: $("#segmentSeconds").value,
     segment_action: $("#segmentAction").value,
   };

@@ -32,6 +32,14 @@ def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _with_percent(detail: str, fraction: float) -> str:
+    """``Demucs 分离人声 / 伴奏…`` + ``42%`` — the stage label stays clean."""
+    text = (detail or "").strip()
+    if not text or "%" in text or fraction <= 0.0 or fraction >= 1.0:
+        return text
+    return f"{text.rstrip('…').rstrip('.').strip()} · {fraction * 100:.0f}%"
+
+
 class JobManager:
     # Logs used to be rewritten to SQLite on every single line (on top of the
     # progress update), which doubled the write rate of a long job. Flush at
@@ -162,8 +170,9 @@ class JobManager:
                     return
             self._last_progress[job_id] = (stage, fraction, now)
         # Append the log line and persist it together with the progress in a
-        # single UPDATE instead of writing the same row twice.
-        self.log(job_id, detail, stage=stage, persist=False)
+        # single UPDATE instead of writing the same row twice. The percentage
+        # goes into the line so a log stays readable after the bar is gone.
+        self.log(job_id, _with_percent(detail, fraction), stage=stage, persist=False)
         with self._lock:
             snapshot = list(self._logs.get(job_id, []))
             self._log_flushed[job_id] = time.monotonic()
@@ -189,7 +198,6 @@ class JobManager:
         protect: float,
         rms_mix: float,
         f0_method: str,
-        runs: int,
         keep_accompaniment: bool = True,
         vocal_gain_db: float = 0.0,
         accompaniment_gain_db: float = 0.0,
@@ -210,7 +218,6 @@ class JobManager:
             "protect": round(float(protect), 3),
             "rms_mix": round(float(rms_mix), 3),
             "f0_method": f0_method,
-            "runs": int(runs),
             "keep_accompaniment": bool(keep_accompaniment),
             "vocal_gain_db": round(float(vocal_gain_db), 2),
             "accompaniment_gain_db": round(float(accompaniment_gain_db), 2),
