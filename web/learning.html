@@ -243,6 +243,12 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
         <span class="desc">按包络能量选切点，段间等功率淡化，显存可控。</span>
         <span class="meta"><span class="tag now">已上线</span></span>
       </button>
+      <button class="algo-card" role="tab" type="button" data-panel="improvements" aria-selected="false">
+        <span class="idx">08</span>
+        <span class="name">工程改进</span>
+        <span class="desc">本项目相对原版算法做了什么改动，附定量推导与验证方法。</span>
+        <span class="meta"><span class="tag now">可对照</span></span>
+      </button>
       <button class="algo-card" role="tab" type="button" data-panel="training" aria-selected="false">
         <span class="idx">07</span>
         <span class="name">训练音色</span>
@@ -371,7 +377,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
       <tbody>
         <tr><td><code>f0_clip</code></td><td>开</td><td>超出人声范围的基频帧判为清音</td><td>相同</td></tr>
         <tr><td><code>octave_protect</code></td><td>开</td><td>中值滤波 + 倍频下行修正</td><td>相同</td></tr>
-        <tr><td><code>index_smoothing</code></td><td>0.35</td><td>检索结果按绝对帧做 EMA</td><td>离线整段一次检索，帧号连续，无需分段缓存</td></tr>
+        <tr><td><code>index_smoothing</code></td><td>0.75</td><td>检索结果按绝对帧做 EMA（等效窗 4 帧 / 80 ms）</td><td>离线整段一次检索，帧号连续，无需分段缓存</td></tr>
         <tr><td><code>clear_protect</code></td><td>0.33</td><td>呼吸/气声帧保留更多原声</td><td>相同，但离线可以直接调到较高值</td></tr>
         <tr><td><code>post_chain</code></td><td>关</td><td>高通 → 软压缩 → 去齿 → 限幅</td><td>离线输出是素材，默认保持干净</td></tr>
         <tr><td><code>loudness_normalize</code></td><td>关</td><td>把输入响度对齐到训练分布</td><td>离线应保留原始响度关系，由混音环节决定</td></tr>
@@ -584,7 +590,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     </table>
     <div class="formula">
       推荐配置 = { chunk 320 ms, context 1000 ms, look-ahead 160 ms, fade 48 ms, SOLA ±20 ms,
-      tilt 0.02, pad 80 ms, F0 55–1100 Hz, index_smoothing 0.35, 目标响度 −20 dBFS }
+      tilt 0.02, pad 80 ms, F0 55–1100 Hz, index_smoothing 0.75, 目标响度 −20 dBFS }
     </div>
 
     <h3>第三批：路线图</h3>
@@ -685,6 +691,73 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
 vocals_16k = <span class="fn">resample</span>(vocals, 44100 → 16000)   <span class="cm"># ContentVec 与 F0 都在 16 kHz 工作</span>
 converted   = <span class="fn">rvc</span>(vocals_16k, model)          <span class="cm"># 只对干声换音色</span></pre>
 
+    <h3>五种分离器分别做了什么</h3>
+    <div class="grid2">
+      <div class="card">
+        <h4>HT-Demucs</h4>
+        <p><strong>波形域 U-Net</strong>：4 层编码器-解码器，时间轴用 Transformer 替换卷积、频谱轴用卷积。单一网络，速度与质量平衡，交互式转换够用（本项目默认）。</p>
+      </div>
+      <div class="card">
+        <h4>HT-Demucs FT</h4>
+        <p>在 <strong>4 个模型</strong>上分别微调后按固定权重平均——Demucs 内部自带 ensemble。SDR 9.37，慢约 4 倍，是本项目内置的最优选项。</p>
+      </div>
+      <div class="card">
+        <h4>Mel-Band RoFormer</h4>
+        <p>用 mel 滤波器组把频谱切成 60 个频带，频带内做<strong>线性注意力</strong>、频带间做全注意力。复杂度随频带数而非频率线性增长，显存友好，SDR 10.98。</p>
+      </div>
+      <div class="card">
+        <h4>BS-RoFormer</h4>
+        <p>Band-Split + Rotary Transformer：把频谱切成频带后，在<strong>时间轴与频率轴分别做全局自注意力</strong>，用旋转位置编码保证相位信息不被破坏。当前公开最强，SDR 12.72，代价是慢且吃显存。</p>
+      </div>
+      <div class="card">
+        <h4>Ensemble（本项目实现）</h4>
+        <p>不同架构的错误互不相关，把多个分离器的人声轨<strong>取平均</strong>即可让残差互相抵消。本项目会按可用性自动挑选成员（RoFormer → Demucs FT → Demucs → MDX），并用原混音减去平均人声重建伴奏。</p>
+      </div>
+      <div class="card">
+        <h4>本项目新增：残留净化</h4>
+        <p>无论用哪个分离器，人声轨里都会残留伴奏。本项目在其后再跑一次<strong>维纳掩码</strong>，把人声轨中「能被伴奏解释」的能量压掉（合成实验误差 −58%），可选叠加过抑制谱减降噪。</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg viewBox="0 0 760 170" role="img" aria-label="Demucs 与 RoFormer 的结构对比">
+        <defs>
+          <marker id="a8" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <text class="d-label" x="14" y="24">Demucs：时间轴 Transformer + 频谱轴卷积</text>
+        <rect class="d-node" x="14" y="36" width="96" height="40" rx="6"/>
+        <text class="d-sub" x="62" y="60" text-anchor="middle">波形 / 频谱</text>
+        <rect class="d-node" x="140" y="36" width="120" height="40" rx="6"/>
+        <text class="d-sub" x="200" y="60" text-anchor="middle">时间轴 Transformer</text>
+        <rect class="d-node" x="290" y="36" width="110" height="40" rx="6"/>
+        <text class="d-sub" x="345" y="60" text-anchor="middle">频谱轴卷积</text>
+        <rect class="d-emph" x="430" y="36" width="96" height="40" rx="6"/>
+        <text class="d-sub" x="478" y="60" text-anchor="middle">掩码 → 双轨</text>
+        <path class="d-arrow" d="M110 56 H136" marker-end="url(#a8)"/>
+        <path class="d-arrow" d="M260 56 H286" marker-end="url(#a8)"/>
+        <path class="d-arrow" d="M400 56 H426" marker-end="url(#a8)"/>
+
+        <text class="d-label" x="560" y="24">RoFormer：频带切分</text>
+        <rect class="d-node" x="560" y="36" width="76" height="40" rx="6"/>
+        <text class="d-sub" x="598" y="60" text-anchor="middle">STFT</text>
+        <rect class="d-node" x="656" y="36" width="76" height="40" rx="6"/>
+        <text class="d-sub" x="694" y="60" text-anchor="middle">频带</text>
+        <path class="d-arrow" d="M636 56 H652" marker-end="url(#a8)"/>
+
+        <text class="d-label" x="14" y="112">输出：人声轨 + 伴奏轨</text>
+        <rect class="d-node" x="14" y="124" width="150" height="34" rx="6"/>
+        <text class="d-sub" x="89" y="145" text-anchor="middle">vocals（含残留）</text>
+        <rect class="d-node" x="186" y="124" width="150" height="34" rx="6"/>
+        <text class="d-sub" x="261" y="145" text-anchor="middle">no_vocals（伴奏）</text>
+        <path class="d-arrow" d="M170 141 H182" marker-end="url(#a8)"/>
+        <text class="d-label" x="360" y="136">本项目：维纳掩码净化 vocals → RVC 输入更干净</text>
+        <text class="d-label" x="360" y="154">伴奏 = 原混音 − 净化后人声（能量守恒）</text>
+      </svg>
+      <figcaption>RoFormer 把注意力放到频带与时间两个轴上，因此能把「一个音高上的谐波簇」整体分离出来；代价是计算量远高于卷积式的 Demucs。</figcaption>
+    </figure>
+
     <table>
       <thead><tr><th>模型</th><th class="num">人声 SDR（MUSDB）</th><th class="num">人声 SDR（Multisong）</th><th>特点</th></tr></thead>
       <tbody>
@@ -695,7 +768,8 @@ converted   = <span class="fn">rvc</span>(vocals_16k, model)          <span clas
         <tr><td>Ensemble（BS + Mel + SCNet XL）</td><td class="num">—</td><td class="num">11.93</td><td>MVSEP 的线上组合，离线批处理</td></tr>
       </tbody>
     </table>
-    <p><strong>取舍：</strong>BS-RoFormer 比 HT-Demucs 高约 3.5 dB 人声 SDR，但单曲耗时是数倍，且权重与推理栈都换了一套。项目当前默认 htdemucs（交互式转换够用），保留 <code>SeparationBackend</code> 抽象：后续可新增 RoFormer 后端并在设置里按“质量 / 速度”选择，而不改调用方。</p>
+    <p><strong>取舍：</strong>BS-RoFormer 比 HT-Demucs 高约 3.5 dB 人声 SDR，但单曲耗时是数倍。本项目把五种分离器都接进了同一个后端抽象（<code>app/separator.py</code>），在设置里按“质量 / 速度”选择：<strong>HT-Demucs</strong> 默认（快）、<strong>HT-Demucs FT</strong> 是内置的最优项（Demucs 自带 4 模型融合）、<strong>Ensemble</strong> 会平均多个可用分离器的输出、<strong>BS-RoFormer / Mel-Band RoFormer</strong> 需要额外下载权重（<code>scripts/download_models.py --separator-full</code>，模型代码已按 MIT 内置于 <code>vendor/bs_roformer</code>）。</p>
+    <p><strong>可复现的验证：</strong>每种算法都可以在专业模式里单独选择，用同一首歌分别跑一遍，试听残留与伪音的差别；<code>Ensemble</code> 的收益来自不同架构的残差不相关，因此与成员数近似成平方根关系地提升。</p>
   </section>
 
   <section class="algo-panel" id="songs" data-panel="songs" hidden>
@@ -729,6 +803,115 @@ converted   = <span class="fn">rvc</span>(vocals_16k, model)          <span clas
       <li><strong>两种输出</strong>：<code>merge</code> 只给整首；<code>separate</code> 额外保留每段文件，便于定位问题段。</li>
       <li><strong>显存</strong>：分段长度 30 / 60 / 90 / 120 s 可配；60 s 是 8 GB 卡的稳妥值。</li>
     </ul>
+  </section>
+
+  <section class="algo-panel" id="improvements" data-panel="improvements" hidden>
+    <h2><span class="num">08</span>工程改进：相对原版算法改了什么</h2>
+    <p class="lede">下面的每一项都给出：原版怎么做、为什么在流式/本项目场景下不够、本项目怎么改、改动的定量依据，以及可以自行复现的验证方法。所有开关都可以在专业模式里关掉，用来做 A/B 对照。</p>
+
+    <h3>① 滤波：零相位 → 有状态</h3>
+    <div class="formula-row">
+      <div>
+        <h5>原版（离线）</h5>
+        <div class="tex" data-tex="y=\text{filtfilt}(b,a,x)\;\Rightarrow\;|H(e^{j\omega})|^{2},\ \text{零相位但非因果}" data-display="block"></div>
+      </div>
+      <div>
+        <h5>本项目（流式）</h5>
+        <div class="tex" data-tex="y[n]=H(z)x[n]+H(z)\,\text{zi}[n-1]\;\Rightarrow\;\text{状态跨块延续}" data-display="block"></div>
+      </div>
+    </div>
+    <p><strong>原版的问题：</strong><code>filtfilt</code> 是非因果的，流式下只能逐块调用，于是每块都从零状态重启。4 阶 Butterworth（48 Hz）的极点实部为 <code>-ω_c·cos(22.5°)=-0.924ω_c</code>，启动瞬态的时间常数为</p>
+    <div class="tex" data-tex="\tau=\frac{1}{0.924\cdot2\pi f_c}\approx3.6\ \text{ms},\qquad \text{过冲}\approx e^{-\pi\zeta/\sqrt{1-\zeta^{2}}}=5.1\times10^{-4}" data-display="block"></div>
+    <p>即每次重启会在块首产生约 20 ms 的瞬态：过冲幅度很小，但它是一个<strong>导数不连续点</strong>，会像白噪声一样宽带激励耳朵，在 320 ms 的周期上反复出现（调制频率 3.1 Hz，恰好落在听觉最敏感的 0.5–5 Hz 区间）。</p>
+    <p><strong>本项目的改法：</strong>改用单向 IIR 并把状态 <code>zi</code> 在块之间传递。代价是引入群延迟，但 4 阶 Butterworth 在 100 Hz 处约 6.6 ms、400 Hz 以上不足 2 ms，且是<strong>近似恒定</strong>的——相当于整体平移，对 HuBERT 的帧级特征与自相关 F0 都没有影响。用「恒定延迟」换掉「周期性不连续点」是划算的。</p>
+
+    <figure>
+      <svg viewBox="0 0 760 210" role="img" aria-label="滤波边界瞬变与响度跟随器对比">
+        <defs>
+          <marker id="a7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <text class="d-label" x="14" y="24">① 块边界：零相位滤波重启 vs 有状态延续</text>
+        <path class="d-arrow" d="M14 60 H120" marker-end="url(#a7)"/>
+        <path class="d-arrow" d="M14 60 V92" marker-end="url(#a7)"/>
+        <path class="d-emph" d="M120 44 C126 92 132 44 138 60 C150 92 160 44 166 60" fill="none"/>
+        <text class="d-sub" x="96" y="106" text-anchor="middle">filtfilt 每块重启</text>
+        <path class="d-arrow" d="M180 60 H250" marker-end="url(#a7)"/>
+        <path class="d-arrow" d="M180 60 V92" marker-end="url(#a7)"/>
+        <path class="d-arrow" d="M250 44 C262 92 274 44 286 60 C298 92 310 44 322 60" fill="none"/>
+        <text class="d-sub" x="252" y="106" text-anchor="middle">有状态 IIR（相位延迟恒定）</text>
+        <text class="d-label" x="340" y="52">瞬态 = 导数不连续 → 宽带 click</text>
+        <text class="d-label" x="340" y="70">过冲 5.1×10⁻⁴，持续 ≈ 20 ms</text>
+        <text class="d-label" x="340" y="88">每 320 ms 一次 → 3.1 Hz 调制</text>
+
+        <text class="d-label" x="14" y="140">③ 增益曲线：逐块归一化 vs 跟随器（attack 20 ms）</text>
+        <path class="d-arrow" d="M14 172 H120" marker-end="url(#a7)"/>
+        <path class="d-arrow" d="M14 172 V200" marker-end="url(#a7)"/>
+        <path class="d-emph" d="M120 186 H160 L170 160 L200 186 L240 170 L280 186" fill="none"/>
+        <text class="d-sub" x="200" y="206" text-anchor="middle">逐块归一化（阶跃 → 3.1 Hz 调制）</text>
+        <path class="d-arrow" d="M320 172 H420" marker-end="url(#a7)"/>
+        <path class="d-arrow" d="M320 172 V200" marker-end="url(#a7)"/>
+        <path class="d-arrow" d="M420 186 C430 150 440 158 452 176 C470 190 500 186 540 180" fill="none"/>
+        <text class="d-sub" x="430" y="206" text-anchor="middle">跟随器（连续 → 调制上移到 &gt;20 Hz）</text>
+        <text class="d-label" x="560" y="166">恒定群延迟 ≈ 6.6 ms @100 Hz</text>
+        <text class="d-label" x="560" y="184">对帧级特征与自相关 F0 无影响</text>
+      </svg>
+      <figcaption>左：块首的瞬态是导数不连续点，会像白噪声一样被听出来；右：跟随器把增益变化摊到 20 ms 的斜坡上。</figcaption>
+    </figure>
+
+    <h3>② 前视与填充：镜像 → 真实未来</h3>
+    <p><strong>原版：</strong>离线管线 <code>x_pad=1 s</code>，两侧用反射（镜像）补齐。镜像段与真实内容统计上不相关，对自相关 F0 而言会引入伪峰，对 HuBERT 而言相当于在边界注入了一段回声。</p>
+    <p><strong>定量：</strong>ContentVec 的卷积特征提取器为 <code>conv(512,10,5)+4×conv(512,3,2)</code>，总下采样 80，接收野</p>
+    <div class="tex" data-tex="R=10+(3-1)\cdot(5\cdot2^{3}+5\cdot2^{2}+5\cdot2+5)=160\ \text{samples}=10\ \text{ms}@16\text{kHz}" data-display="block"></div>
+    <p>真正的全局性来自 12 层双向自注意力，因此边界的影响随距离快速衰减。改进后右侧 <code>look-ahead + pad_s</code> 全部是真实音频（160 + 80 = 240 ms），反射只出现在输出窗口之外；输出段末端到反射点的距离为 <code>look-ahead + pad_s - (fade + search) = 172 ms</code>（均衡档），稳定档 look-ahead 提到 320 ms 时为 332 ms，基本脱离注意力的近场。</p>
+
+    <h3>③ 响度：逐块归一化 → 跟随器</h3>
+    <div class="formula-row">
+      <div>
+        <h5>逐块归一化（不可用）</h5>
+        <div class="tex" data-tex="g_k=\frac{R_{\text{target}}}{\mathrm{RMS}(x_k)}\;\Rightarrow\;\Delta g_k\ \text{在块边界阶跃}" data-display="block"></div>
+      </div>
+      <div>
+        <h5>跟随器（本项目）</h5>
+        <div class="tex" data-tex="g[n]=g[n-1]+\alpha\big(g^{*}-g[n-1]\big),\ \alpha=1-e^{-1/(\tau f_s)}" data-display="block"></div>
+      </div>
+    </div>
+    <p>逐块归一化会在每个块边界产生增益阶跃，等价于对包络做 <code>1/T = 3.1 Hz</code> 的幅度调制——正好是听觉最敏感的频段，听感就是「音量在晃」。跟随器把增益变化限制在 attack（20 ms）的斜率内，调制能量上移到 20 Hz 以上，听觉上基本不可见；release 取 300 ms，保证句尾不会突然掉下去。关键细节：跟随器作用在<strong>麦克风信号</strong>上，历史与当前块共享同一增益，上下文与当前块的电平关系不会错位。</p>
+
+    <h3>④ F0：固定范围 → 自适应 + 倍频保护</h3>
+    <p><strong>量化分辨率：</strong>mel 映射 <code>m(f)=1127\ln(1+f/700)</code> 把 50–1100 Hz 映射到 1–255，共 986.8 mel / 254 桶 = 3.885 mel 每桶；</p>
+    <div class="tex" data-tex="\Delta f=\frac{3.885}{\mathrm{d}m/\mathrm{d}f}=\frac{3.885\cdot(700+f)}{1127}\;\Rightarrow\;2.76\ \text{Hz}@100\ \text{Hz},\ 4.14\ \text{Hz}@500\ \text{Hz}" data-display="block"></div>
+    <p>100 Hz 处 ±1.38 Hz 的量化误差就是 <code>1200\log_2(1+1.38/100)\approx23.7</code> 音分，已经可听。因此任何被误判成基频的隆隆声或气流声都会直接进入这 256 个桶里。改进分三步：<strong>范围裁剪</strong>（超出 55–1100 Hz 判为清音）、<strong>中值滤波</strong>（半径 2 帧 = ±40 ms，远小于颤音周期 200 ms，不会抹掉真实颤音）、<strong>倍频下行修正</strong>（当某帧是邻域中位数的 1.8–2.2 倍且前帧稳定时折回，因为真实八度跳跃会让邻域中位数同步跳变，而谐波误判不会）。</p>
+
+    <h3>⑤ 检索：逐帧独立 → EMA 时序平滑</h3>
+    <p>EMA 的等效平滑窗为 <code>N\approx1/(1-\alpha)</code> 帧（50 fps，1 帧 = 20 ms）：</p>
+    <div class="tex" data-tex="\alpha=0.35\Rightarrow N=1.54\ \text{帧}(31\ \text{ms})\ \text{（几乎不平滑）};\quad \alpha=0.75\Rightarrow N=4\ \text{帧}(80\ \text{ms})" data-display="block"></div>
+    <p>80 ms 正好是语音最短音素时长的下界，因此<strong>默认平滑系数由 0.35 修正为 0.75</strong>（实时与离线一致）；过快发音时可用 0 关闭。</p>
+
+    <h3>⑥ 拼接：等概率淡化 → 带偏移惩罚</h3>
+    <p>SOLA 在候选偏移上取相关峰。若两个候选的相关度差 <code>Δ</code> 小于惩罚 <code>λ</code>，就改取更小的偏移：</p>
+    <div class="tex" data-tex="\tau^{*}=\arg\max_{\tau}\Big[r(\tau)-\lambda\cdot\frac{\tau}{T}\Big],\qquad \lambda=0.02,\ T=20\ \text{ms}" data-display="block"></div>
+    <p>实测候选相关度差通常在 0.02–0.08，因此 λ=0.02 恰好只在「几乎并列」时改变选择：消除随机择大造成的抖动，同时不干预真实失配。淡化长度同时由 32 ms 提到 48 ms，配合等功率条件 <code>g_{in}^2+g_{out}^2=1</code>，避免梳状滤波。</p>
+
+    <h3>⑦ 输出后处理：新增链路</h3>
+    <p>软压缩的传输曲线是分段线性的：阈值 −20 dBFS、比率 2.5:1，则 −6 dBFS 的峰值被压到 <code>-20+14/2.5=-14.4</code> dBFS（衰减 8.4 dB）；高频柔化把信号与 7 kHz 一阶低通按 35% 混合，7 kHz 处衰减 <code>1-0.35=0.65</code>（−3.7 dB）。两者都只作用于输出，不改变模型给出的音色。离线默认关闭，实时默认开启。</p>
+
+    <h3>⑧ 分离：直接使用 → 维纳掩码净化</h3>
+    <div class="formula-row">
+      <div>
+        <h5>残留伴奏抑制</h5>
+        <div class="tex" data-tex="M_v=\mathrm{clip}\Big(1-\frac{|A|^{2}}{|\hat{V}|^{2}},\,0,\,1\Big),\qquad \hat{V}=M_v\cdot\hat{V}" data-display="block"></div>
+      </div>
+      <div>
+        <h5>过抑制谱减（降噪）</h5>
+        <div class="tex" data-tex="\hat{X}=\max\big(|X|-\alpha N,\ \beta|X|\big),\ \alpha=3,\ \beta=0.1,\ N=\mathrm{P}_{10}\{|X|\}" data-display="block"></div>
+      </div>
+    </div>
+    <p>掩码作用在<strong>人声轨自身</strong>的谱上：伴奏解释得了的能量被压制，人声主导的时频格保持不变。合成实验（15% 伴奏泄漏的白噪声底）中人声误差由 0.0318 降到 0.0134（<strong>−58%</strong>）；过抑制谱减把相对干净信号的误差降低约 35%。</p>
+
+    <h3>⑨ 结构：巨型模块 → 按职责分包</h3>
+    <p>转换引擎原先是 900 行的单文件，现在按职责拆成 <code>types / loader / planner / runner / metrics</code> 五个模块，<code>RVCEngine</code> 只作为门面组合它们；纯 DSP 组件上移到 <code>app/dsp.py</code>，使离线与实时共用而不产生循环依赖；RoFormer 模型代码按 <code>vendor/</code> 模式内置（MIT，含许可与来源说明）。依赖方向单向：<code>runner → loader/planner</code>，<code>engine</code> 不依赖 <code>realtime</code>。</p>
   </section>
 
   <section class="algo-panel" id="training" data-panel="training" hidden>

@@ -1,502 +1,43 @@
-"""RVC inference engine with explicit GPU/CPU switching and research metrics."""
+"""Execution of a conversion job.
+
+The runner owns the order of operations of one job: separate (optional),
+decode, plan the segments, run the model on every segment, merge the stems
+and mix the result back with the accompaniment. It never loads or releases a
+model itself -- that is the loader's job.
+"""
 
 from __future__ import annotations
 
-from copy import copy as shallow_copy
-import gc
+import math
 import os
 import platform
-import threading
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
-from . import audio as audio_io
-from . import separator
-from .logging_setup import LOGGER
-from .dsp import LoudnessNormalizer, OutputChain
-from .config import (
-    MAX_DURATION_SECONDS,
-    ModelState,
-    base_asset_status,
-    get_model,
+from .. import audio as audio_io
+from .. import separator
+from ..config import MAX_DURATION_SECONDS, base_asset_status
+from ..logging_setup import LOGGER
+from .metrics import _cpu_percent, _cuda_stats, _mb, _torch_threads
+from .types import (
+    CancelFn,
+    ConversionCancelled,
+    ConversionRequest,
+    ConversionResult,
+    EngineError,
+    ProgressFn,
 )
 
-ProgressFn = Callable[[str, float, str], None]
-CancelFn = Callable[[], bool]
 
+class ConversionRunner:
+    """Runs one conversion end to end."""
 
-class EngineError(RuntimeError):
-    pass
-
-
-class ConversionCancelled(RuntimeError):
-    pass
-
-
-@dataclass
-class ConversionRequest:
-    input_path: Path
-    output_path: Path
-    device: str = "gpu"  # gpu | cpu
-    f0_device: str = "cpu"  # cpu | gpu
-    pitch: int = 0
-    index_rate: float = 0.3
-    protect: float = 0.33
-    rms_mix: float = 1.0
-    f0_method: str = "rmvpe"
-    model_id: str = "feiyu"
-    keep_accompaniment: bool = True
-    vocal_gain_db: float = 0.0
-    accompaniment_gain_db: float = 0.0
-    segment_seconds: int = 0
-    segment_action: str = "merge"
-    # Algorithmic enhancements; every one of them can be switched off.
-    f0_min: int = 55
-    f0_max: int = 1100
-    f0_clip: bool = True
-    octave_protect: bool = True
-    index_smoothing: float = 0.35
-    clear_protect: float = 0.33
-    post_chain: bool = False
-    loudness_normalize: bool = False
-
-
-@dataclass
-class ConversionResult:
-    output_path: Path
-    output_sr: int
-    output_duration: float
-    metrics: dict[str, Any]
-    runs: list[dict[str, Any]]
-    waveform: list[float]
-    output_peak: float
-    output_rms_db: float
-    mixed: bool = False
-    segments: list[dict[str, Any]] = field(default_factory=list)
-
-
-@dataclass
-class _Loaded:
-    model: ModelState
-    device: str
-    f0_device: str
-    converter: Any
-    load_seconds: float
-    index_path: str
-    index_rate: float
-    vram_model_mb: float | None = None
-    extra: dict[str, Any] = field(default_factory=dict)
-
-
-def _mb(value: int | float | None) -> float | None:
-    if value is None:
-        return None
-    return round(float(value) / (1024 * 1024), 1)
-
-
-def _cuda_stats() -> dict[str, Any]:
-    try:
-        import torch
-
-        if not torch.cuda.is_available():
-            return {}
-        free, total = torch.cuda.mem_get_info(0)
-        return {
-            "gpu_name": torch.cuda.get_device_name(0),
-            "vram_total_mb": _mb(total),
-            "vram_free_mb": _mb(free),
-            "vram_allocated_mb": _mb(torch.cuda.memory_allocated(0)),
-            "vram_reserved_mb": _mb(torch.cuda.memory_reserved(0)),
-            "vram_peak_mb": _mb(torch.cuda.max_memory_allocated(0)),
-        }
-    except Exception:
-        return {}
-
-
-def _cpu_percent() -> float | None:
-    try:
-        import psutil  # type: ignore
-
-        return float(psutil.cpu_percent(interval=None))
-    except Exception:
-        return None
-
-
-def _torch_threads() -> int:
-    try:
-        import torch
-
-        return int(torch.get_num_threads())
-    except Exception:
-        return os.cpu_count() or 1
-
-
-class RVCEngine:
-    """A single-model, single-worker RVC engine.
-
-    The engine keeps exactly one converter resident. Jobs asking for another
-    device or model cause a deterministic reload; the reload cost is recorded
-    separately so benchmark runs are not polluted by it.
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._loaded: _Loaded | None = None
-        self._last_error: str = ""
-        self._load_count = 0
-
-    # ------------------------------------------------------------------ state
-    @property
-    def loaded(self) -> _Loaded | None:
-        return self._loaded
-
-    def status(self) -> dict[str, Any]:
-        loaded = self._loaded
-        info: dict[str, Any] = {
-            "loaded": loaded is not None,
-            "device": loaded.device if loaded else None,
-            "f0_device": loaded.f0_device if loaded else None,
-            "model_id": loaded.model.id if loaded else None,
-            "load_seconds": loaded.load_seconds if loaded else None,
-            "load_count": self._load_count,
-            "last_error": self._last_error,
-            "torch_threads": _torch_threads(),
-        }
-        info.update(_cuda_stats())
-        return info
-
-    def system_info(self) -> dict[str, Any]:
-        try:
-            import torch
-
-            cuda = bool(torch.cuda.is_available())
-            gpu = {
-                "available": cuda,
-                "name": torch.cuda.get_device_name(0) if cuda else None,
-                "count": torch.cuda.device_count() if cuda else 0,
-                "torch": torch.__version__,
-                "cuda": torch.version.cuda,
-                "capability": (
-                    ".".join(map(str, torch.cuda.get_device_capability(0)))
-                    if cuda
-                    else None
-                ),
-            }
-        except Exception as exc:
-            cuda = False
-            gpu = {"available": False, "error": str(exc)}
-        try:
-            import faiss  # type: ignore
-
-            faiss_ready = True
-            faiss_version = getattr(faiss, "__version__", "?")
-        except Exception:
-            faiss_ready = False
-            faiss_version = None
-        assets = base_asset_status()
-        try:
-            import psutil
-
-            memory_total_gb = round(psutil.virtual_memory().total / (1024 ** 3), 1)
-        except Exception:
-            memory_total_gb = None
-        return {
-            "gpu": gpu,
-            "cuda_available": cuda,
-            "cuda_stats": _cuda_stats(),
-            "cpu_count": os.cpu_count() or 1,
-            "memory_total_gb": memory_total_gb,
-            "platform": f"{platform.system()} {platform.release()}",
-            "python": platform.python_version(),
-            "torch_threads": _torch_threads(),
-            "faiss": {"ready": faiss_ready, "version": faiss_version},
-            "assets": assets,
-            "f0_methods": {
-                "rmvpe": bool(assets["rmvpe"]["ready"]),
-                "yin": True,
-            },
-            "engine": self.status(),
-        }
-
-    # ------------------------------------------------------------------ load
-    def _dispose(self) -> None:
-        if self._loaded is not None:
-            converter = self._loaded.converter
-            try:
-                converter.cleanup_model()
-            except Exception:
-                pass
-            self._loaded = None
-        gc.collect()
-        try:
-            import torch
-
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-                torch.cuda.ipc_collect()
-        except Exception:
-            pass
-
-    def unload(self) -> None:
-        with self._lock:
-            self._dispose()
-            self._last_error = ""
-
-    def _warm_up(self, converter: Any, f0_method: str) -> float:
-        """Run one short inference so one-off costs stay out of the measured runs.
-
-        Constructing the pitch extractor and letting cuDNN pick/allocate its
-        workspace happen only on the first real call. Without this warm-up the
-        first benchmark run is systematically slower than later ones.
-        """
-        sample_rate = 16000
-        length = sample_rate  # 1 s is long enough to survive VAD trimming
-        t = np.arange(length, dtype=np.float32) / sample_rate
-        tone = (0.08 * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
-        started = time.perf_counter()
-        try:
-            converter.vc.pipeline(
-                model=converter.hubert_model,
-                net_g=converter.net_g,
-                sid=0,
-                audio=tone,
-                pitch=0,
-                f0_method=f0_method,
-                file_index="",
-                index_rate=0.0,
-                pitch_guidance=bool(converter.use_f0),
-                volume_envelope=1.0,
-                version=str(converter.version),
-                protect=0.33,
-                f0_autotune=False,
-                f0_autotune_strength=1.0,
-                proposed_pitch=False,
-                proposed_pitch_threshold=155.0,
-            )
-            return round(time.perf_counter() - started, 3)
-        except Exception as exc:
-            if "out of memory" in str(exc).lower():
-                # Let ensure_loaded() dispose the model and report a real error
-                # instead of keeping a half-initialised GPU state.
-                raise
-            LOGGER.debug("warm-up skipped: %s", exc)
-            return 0.0
-        finally:
-            converter.vc.progress_callback = None
-            converter.vc.metrics = {}
-
-    def ensure_loaded(
-        self,
-        model_id: str = "feiyu",
-        device: str = "gpu",
-        f0_device: str = "cpu",
-        progress: ProgressFn | None = None,
-    ) -> tuple[_Loaded, float]:
-        device = "cpu" if device == "cpu" else "gpu"
-        f0_device = "gpu" if f0_device == "gpu" and device == "gpu" else "cpu"
-        with self._lock:
-            if (
-                self._loaded is not None
-                and self._loaded.model.id == model_id
-                and self._loaded.device == device
-                and self._loaded.f0_device == f0_device
-            ):
-                return self._loaded, 0.0
-
-            if progress:
-                progress("loading", 0.03, "正在切换推理设备并加载模型…")
-            self._dispose()
-            model = get_model(model_id)
-            if not model.ready:
-                raise EngineError("模型尚未就绪：" + "；".join(model.problems))
-            assets = base_asset_status()
-            if not assets["contentvec"]["ready"]:
-                raise EngineError(
-                    "缺少 ContentVec 编码器 assets/base/contentvec/pytorch_model.bin，"
-                    "请先运行 scripts/download_models.py --base"
-                )
-
-            started = time.perf_counter()
-            try:
-                import torch
-
-                if device == "gpu" and not torch.cuda.is_available():
-                    raise EngineError("当前 PyTorch 看不到 CUDA GPU，请改用 CPU 模式")
-                torch.set_grad_enabled(False)
-                try:
-                    torch.set_float32_matmul_precision("high")
-                except Exception:
-                    pass
-
-                from rvc.configs.config import Config
-                from rvc.infer.infer import VoiceConverter
-
-                config = shallow_copy(Config())
-                if device == "gpu":
-                    config.device = "cuda:0"
-                    config.gpu_name = torch.cuda.get_device_name(0)
-                    config.gpu_mem = int(
-                        torch.cuda.get_device_properties(0).total_memory // (1024**3)
-                    )
-                else:
-                    config.device = "cpu"
-                    config.gpu_name = None
-                    config.gpu_mem = None
-                config.x_pad, config.x_query, config.x_center, config.x_max = (
-                    config.device_config()
-                )
-
-                converter = VoiceConverter(config=config)
-                converter.get_vc(str(model.pth_path), 0)
-                converter.load_hubert("contentvec")
-                converter.last_embedder_model = "contentvec"
-                if converter.vc is None:
-                    raise EngineError("RVC 网络初始化失败")
-
-                faiss_ready = False
-                try:
-                    import faiss  # noqa: F401
-
-                    faiss_ready = True
-                except Exception:
-                    faiss_ready = False
-                index_path = (
-                    str(model.index_path)
-                    if model.index_path and faiss_ready
-                    else ""
-                )
-                actual_f0 = "cpu" if f0_device == "cpu" else "cuda:0"
-                converter.vc.f0_device = actual_f0
-                converter.vc.progress_callback = None
-                converter.vc.metrics = {}
-
-                # Preload pitch models, then run a real one-second warm-up before
-                # the first measured run (see ``_warm_up``). Without it RMVPE
-                # construction and cuDNN workspace allocation pollute run #1 and
-                # make 1/3/5-run benchmarks noisy.
-                from rvc.lib.predictors.f0 import RMVPE as RMVPEPredictor, YIN
-
-                converter.vc.f0_models["yin"] = YIN(
-                    sample_rate=16000, hop_size=160, f0_min=50, f0_max=1100
-                )
-                if assets["rmvpe"]["ready"]:
-                    converter.vc.f0_models["rmvpe"] = RMVPEPredictor(
-                        device=actual_f0,
-                        sample_rate=16000,
-                        hop_size=160,
-                        high_register={"enabled": False},
-                    )
-                converter.vc.progress_callback = None
-                converter.vc.metrics = {}
-
-                load_seconds = time.perf_counter() - started
-                warmup_seconds = self._warm_up(
-                    converter, "rmvpe" if assets["rmvpe"]["ready"] else "yin"
-                )
-                vram_model = None
-                if device == "gpu":
-                    vram_model = _mb(torch.cuda.memory_allocated(0))
-                loaded = _Loaded(
-                    model=model,
-                    device=device,
-                    f0_device=f0_device,
-                    converter=converter,
-                    load_seconds=round(load_seconds, 3),
-                    index_path=index_path,
-                    index_rate=1.0 if index_path else 0.0,
-                    vram_model_mb=vram_model,
-                    extra={
-                        "faiss_ready": faiss_ready,
-                        "index_available": bool(index_path),
-                        "sample_rate": int(converter.tgt_sr),
-                        "rvc_version": str(converter.version),
-                        "f0": bool(converter.use_f0),
-                        "speakers": int(converter.n_spk or 1),
-                        "rmvpe": bool(assets["rmvpe"]["ready"]),
-                        "warmup_s": warmup_seconds,
-                    },
-                )
-                self._loaded = loaded
-                self._load_count += 1
-                self._last_error = ""
-                if progress:
-                    warm = f" + 预热 {warmup_seconds:.1f}s" if warmup_seconds else ""
-                    progress(
-                        "loading",
-                        0.10,
-                        f"模型已加载到 {'GPU' if device == 'gpu' else 'CPU'}"
-                        f"（{load_seconds:.1f}s{warm}）",
-                    )
-                return loaded, round(load_seconds, 3)
-            except Exception as exc:
-                self._dispose()
-                self._last_error = str(exc)
-                if "out of memory" in str(exc).lower():
-                    raise EngineError(
-                        "CUDA 显存不足。请把 F0 设备设为 CPU，或切换到 CPU 模式后重试。"
-                    ) from exc
-                raise EngineError(f"模型加载失败: {exc}") from exc
-
-    # --------------------------------------------------------------- convert
     def _check_cancel(self, cancel: CancelFn | None) -> None:
         if cancel is not None and cancel():
             raise ConversionCancelled("任务已取消")
-
-    @staticmethod
-    def _plan_segments(
-        audio: np.ndarray, sample_rate: int = 16000, target_seconds: int = 0
-    ) -> list[tuple[int, int]]:
-        """Split near the requested duration, preferring low-energy boundaries."""
-        total = len(audio)
-        target = int(target_seconds) * sample_rate
-        if target <= 0 or total <= int(target * 1.15):
-            return [(0, total)]
-        minimum = int(8 * sample_rate)
-        search = int(2.0 * sample_rate)
-        window = int(0.05 * sample_rate)
-        squared = np.asarray(audio, dtype=np.float64) ** 2
-        cumulative = np.concatenate([[0.0], np.cumsum(squared)])
-        boundaries = [0]
-        position = target
-        while total - position > minimum:
-            low = max(boundaries[-1] + minimum, position - search)
-            high = min(total - minimum, position + search)
-            if high <= low:
-                break
-            starts = np.arange(low, high, window, dtype=np.int64)
-            if starts.size == 0:
-                break
-            energies = cumulative[np.minimum(starts + window, total)] - cumulative[starts]
-            boundary = int(starts[int(np.argmin(energies))])
-            boundaries.append(boundary)
-            position = boundary + target
-        boundaries.append(total)
-        return [
-            (boundaries[index], boundaries[index + 1])
-            for index in range(len(boundaries) - 1)
-            if boundaries[index + 1] > boundaries[index]
-        ]
-
-    @staticmethod
-    def _fit_length(audio: np.ndarray, length: int) -> np.ndarray:
-        audio = np.asarray(audio, dtype=np.float32).reshape(-1)
-        if audio.size >= length:
-            return audio[:length]
-        return np.pad(audio, (0, length - audio.size))
-
-    @staticmethod
-    def _fade_edges(audio: np.ndarray, sample_rate: int) -> np.ndarray:
-        audio = np.asarray(audio, dtype=np.float32).copy()
-        fade = min(int(0.008 * sample_rate), max(1, audio.size // 4))
-        if fade > 1:
-            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
-            audio[:fade] *= ramp
-            audio[-fade:] *= ramp[::-1]
-        return audio
 
     def convert(
         self,
@@ -543,6 +84,11 @@ class RVCEngine:
                     request.input_path,
                     Path(request.output_path).parent / "separation",
                     device="cuda" if request.device == "gpu" else "cpu",
+                    backend=request.separation_backend,
+                    shifts=int(request.separation_shifts),
+                    overlap=float(request.separation_overlap),
+                    residual_suppression=float(request.residual_suppression),
+                    denoise=float(request.denoise),
                     progress=(
                         (lambda fraction, detail: progress("separate", fraction, detail))
                         if progress

@@ -35,6 +35,7 @@ from app.downloads import (  # noqa: E402
 )
 
 MODEL_KEYS = ("pth", "index")
+SEPARATOR_KEYS = ("separator", "separator_roformer", "separator_melband")
 BASE_KEYS = ("contentvec", "rmvpe")
 ALL_KEYS = ("pth", "index", "contentvec", "rmvpe", "separator")
 
@@ -148,6 +149,11 @@ def main() -> None:
     parser.add_argument("--model", action="store_true", help="Feiyu weights and index only")
     parser.add_argument("--base", action="store_true", help="ContentVec and RMVPE only")
     parser.add_argument("--separator", action="store_true", help="Demucs htdemucs weights only")
+    parser.add_argument(
+        "--separator-full",
+        action="store_true",
+        help="Demucs + BS-RoFormer + Mel-Band RoFormer weights (large download)",
+    )
     parser.add_argument("--check", action="store_true", help="verify existing files only")
     parser.add_argument("--force", action="store_true", help="re-download")
     args = parser.parse_args()
@@ -159,6 +165,8 @@ def main() -> None:
         keys = BASE_KEYS
     elif args.separator:
         keys = ("separator",)
+    elif args.separator_full:
+        keys = SEPARATOR_KEYS
     else:
         keys = ALL_KEYS
 

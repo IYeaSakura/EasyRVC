@@ -89,10 +89,15 @@ class ConvertTask(TaskRunner):
             f0_max=int(params.get("f0_max", 1100)),
             f0_clip=bool(params.get("f0_clip", True)),
             octave_protect=bool(params.get("octave_protect", True)),
-            index_smoothing=float(params.get("index_smoothing", 0.35)),
+            index_smoothing=float(params.get("index_smoothing", 0.75)),
             clear_protect=float(params.get("clear_protect", 0.33)),
             post_chain=bool(params.get("post_chain", False)),
             loudness_normalize=bool(params.get("loudness_normalize", False)),
+            separation_backend=str(params.get("separation_backend", "htdemucs")),
+            separation_shifts=int(params.get("separation_shifts", 1)),
+            separation_overlap=float(params.get("separation_overlap", 0.25)),
+            residual_suppression=float(params.get("residual_suppression", 0.0)),
+            denoise=float(params.get("denoise", 0.0)),
         )
 
 
@@ -114,7 +119,10 @@ class SeparateTask(TaskRunner):
             raise EngineError(
                 "人声分离未就绪：请运行 scripts/download_models.py --separator"
             )
-        context.log("开始 Demucs 人声分离", stage="separate")
+        params: dict[str, Any] = context.params
+        backend = str(params.get("separation_backend", "htdemucs"))
+        label = str(separator.BACKENDS.get(backend, {}).get("label") or backend)
+        context.log(f"开始 {label} 人声分离", stage="separate")
         result = separator.separate(
             Path(context.job["input_path"]),
             context.directory / "separation",
@@ -123,6 +131,11 @@ class SeparateTask(TaskRunner):
                 "separate", fraction, detail
             ),
             cancel=context.cancelled,
+            backend=backend,
+            shifts=int(params.get("separation_shifts", 1)),
+            overlap=float(params.get("separation_overlap", 0.25)),
+            residual_suppression=float(params.get("residual_suppression", 0.0)),
+            denoise=float(params.get("denoise", 0.0)),
         )
         vocals_path = context.directory / "vocals.wav"
         accompaniment_path = context.directory / "accompaniment.wav"

@@ -37,6 +37,11 @@ class ConversionSettings:
     clear_protect: float
     post_chain: bool
     loudness_normalize: bool
+    separation_backend: str
+    separation_shifts: int
+    separation_overlap: float
+    residual_suppression: float
+    denoise: float
 
     # ------------------------------------------------------------------ build
     @classmethod
@@ -60,10 +65,15 @@ class ConversionSettings:
         f0_max: int = 1100,
         f0_clip: bool = True,
         octave_protect: bool = True,
-        index_smoothing: float = 0.35,
+        index_smoothing: float = 0.75,
         clear_protect: float = 0.33,
         post_chain: bool = False,
         loudness_normalize: bool = False,
+        separation_backend: str = "htdemucs",
+        separation_shifts: int = 1,
+        separation_overlap: float = 0.25,
+        residual_suppression: float = 0.0,
+        denoise: float = 0.0,
     ) -> "ConversionSettings":
         device = str(device).lower().strip()
         f0_device = str(f0_device).lower().strip()
@@ -97,6 +107,22 @@ class ConversionSettings:
             raise ServiceError("索引平滑必须在 0 到 0.95 之间", 422)
         if not (0.0 <= float(clear_protect) <= 0.9):
             raise ServiceError("清音保护必须在 0 到 0.9 之间", 422)
+        from .. import separator as separator_module
+
+        backends = separator_module.status()["backends"]
+        if separation_backend not in backends:
+            raise ServiceError(f"未知的分离算法: {separation_backend}", 422)
+        if not backends[separation_backend]["available"]:
+            reason = backends[separation_backend].get("reason") or "当前不可用"
+            raise ServiceError(f"分离算法 {separation_backend} 不可用：{reason}", 409)
+        if int(separation_shifts) not in (1, 2, 4, 8):
+            raise ServiceError("移位平均次数必须是 1 / 2 / 4 / 8", 422)
+        if not (0.05 <= float(separation_overlap) <= 0.9):
+            raise ServiceError("重叠率必须在 0.05 到 0.9 之间", 422)
+        if not (0.0 <= float(residual_suppression) <= 1.0):
+            raise ServiceError("残留抑制必须在 0 到 1 之间", 422)
+        if not (0.0 <= float(denoise) <= 1.0):
+            raise ServiceError("降噪强度必须在 0 到 1 之间", 422)
         if keep_accompaniment and not separator.status()["ready"]:
             raise ServiceError(
                 "Demucs 人声分离未就绪。运行 scripts/download_models.py --separator，"
@@ -131,6 +157,11 @@ class ConversionSettings:
             clear_protect=float(clear_protect),
             post_chain=bool(post_chain),
             loudness_normalize=bool(loudness_normalize),
+            separation_backend=str(separation_backend),
+            separation_shifts=int(separation_shifts),
+            separation_overlap=float(separation_overlap),
+            residual_suppression=float(residual_suppression),
+            denoise=float(denoise),
         )
 
     def as_job_kwargs(self) -> dict[str, Any]:
@@ -157,4 +188,9 @@ class ConversionSettings:
             "clear_protect": self.clear_protect,
             "post_chain": self.post_chain,
             "loudness_normalize": self.loudness_normalize,
+            "separation_backend": self.separation_backend,
+            "separation_shifts": self.separation_shifts,
+            "separation_overlap": self.separation_overlap,
+            "residual_suppression": self.residual_suppression,
+            "denoise": self.denoise,
         }

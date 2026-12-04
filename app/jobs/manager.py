@@ -208,10 +208,15 @@ class JobManager:
         f0_max: int = 1100,
         f0_clip: bool = True,
         octave_protect: bool = True,
-        index_smoothing: float = 0.35,
+        index_smoothing: float = 0.75,
         clear_protect: float = 0.33,
         post_chain: bool = False,
         loudness_normalize: bool = False,
+        separation_backend: str = "htdemucs",
+        separation_shifts: int = 1,
+        separation_overlap: float = 0.25,
+        residual_suppression: float = 0.0,
+        denoise: float = 0.0,
         extra_params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Queue a conversion (or separation/TTS, marked through ``extra_params``)."""
@@ -240,6 +245,11 @@ class JobManager:
             "clear_protect": round(float(clear_protect), 3),
             "post_chain": bool(post_chain),
             "loudness_normalize": bool(loudness_normalize),
+            "separation_backend": str(separation_backend),
+            "separation_shifts": int(separation_shifts),
+            "separation_overlap": round(float(separation_overlap), 3),
+            "residual_suppression": round(float(residual_suppression), 3),
+            "denoise": round(float(denoise), 3),
         }
         if extra_params:
             params.update(extra_params)

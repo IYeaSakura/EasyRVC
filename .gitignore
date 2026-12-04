@@ -35,3 +35,12 @@ easyrvc-song-*/
 .tmp-*
 .tmp_*
 pytest-of-*/
+
+# 测试与工具链临时目录
+tmp*/
+tmp_*
+pip-*/
+pytest-of-*/
+
+# 分离器权重（体积大，用 scripts/download_models.py --separator 下载）
+assets/base/separators/

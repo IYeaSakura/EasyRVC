@@ -223,7 +223,7 @@ function collectPayload() {
     rms_mix: 1.0,
     f0_min: number("#rtF0Min", 55),
     f0_max: number("#rtF0Max", 1100),
-    index_smoothing: number("#rtIndexSmooth", 0.35),
+    index_smoothing: number("#rtIndexSmooth", 0.75),
     target_dbfs: number("#rtTargetDb", -20),
     pad_s: number("#rtPad", 80) / 1000,
     octave_protect: $("#rtOctave")?.value !== "0",

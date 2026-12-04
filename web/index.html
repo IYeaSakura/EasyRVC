@@ -181,8 +181,13 @@
               <div class="mini-field"><label for="cvF0Max">F0 上限 Hz</label><input id="cvF0Max" type="number" min="200" max="2000" step="20" value="1100" /></div>
               <div class="mini-field"><label for="cvIndexSmooth">索引平滑</label><input id="cvIndexSmooth" type="number" min="0" max="0.95" step="0.05" value="0.35" /></div>
               <div class="mini-field"><label for="cvClearProtect">清音保护</label><input id="cvClearProtect" type="number" min="0" max="0.9" step="0.05" value="0.33" /></div>
+              <div class="mini-field"><label for="cvSeparationBackend">分离算法</label><select id="cvSeparationBackend"></select></div>
+              <div class="mini-field"><label for="cvSeparationShifts">移位平均</label><select id="cvSeparationShifts"><option value="1">1 次（最快）</option><option value="2">2 次</option><option value="4">4 次</option><option value="8">8 次</option></select></div>
+              <div class="mini-field"><label for="cvSeparationOverlap">分段重叠率</label><input id="cvSeparationOverlap" type="number" min="0.05" max="0.9" step="0.05" value="0.25" /></div>
+              <div class="mini-field"><label for="cvResidual">残留伴奏抑制</label><input id="cvResidual" type="number" min="0" max="1" step="0.05" value="0" /></div>
+              <div class="mini-field"><label for="cvDenoise">人声降噪</label><input id="cvDenoise" type="number" min="0" max="1" step="0.05" value="0" /></div>
             </div>
-            <div class="field-hint">F0 裁剪与倍频保护只去掉伪音，默认开启；输出后处理与响度归一会改变素材手感，默认关闭。</div>
+            <div class="field-hint">F0 裁剪与倍频保护只去掉伪音，默认开启；输出后处理与响度归一会改变素材手感，默认关闭。分离算法下拉里标注了<strong>推荐</strong>与<strong>最优</strong>，Ensemble 会平均多个分离器的输出，代价是成倍的耗时。</div>
           </details>
 
           <div class="action-row">
@@ -270,6 +275,18 @@
           <div class="control-grid two">
             <div class="field"><label class="field-label">设备</label><div class="segmented" id="sepDeviceSeg"><button class="seg is-active" data-device="gpu">GPU</button><button class="seg" data-device="cpu">CPU</button></div><div class="field-hint">GPU 更快；CPU 不占显存。</div></div>
           </div>
+
+          <details class="advanced expert-only" id="sepAdvanced">
+            <summary>分离算法与质量</summary>
+            <div class="advanced-grid">
+              <div class="mini-field"><label for="sepBackend">分离算法</label><select id="sepBackend"></select></div>
+              <div class="mini-field"><label for="sepShifts">移位平均</label><select id="sepShifts"><option value="1">1 次（最快）</option><option value="2">2 次</option><option value="4">4 次</option><option value="8">8 次</option></select></div>
+              <div class="mini-field"><label for="sepOverlap">分段重叠率</label><input id="sepOverlap" type="number" min="0.05" max="0.9" step="0.05" value="0.25" /></div>
+              <div class="mini-field"><label for="sepResidual">残留伴奏抑制</label><input id="sepResidual" type="number" min="0" max="1" step="0.05" value="0" /></div>
+              <div class="mini-field"><label for="sepDenoise">人声降噪</label><input id="sepDenoise" type="number" min="0" max="1" step="0.05" value="0" /></div>
+            </div>
+            <div class="field-hint">下拉里标注了<strong>推荐</strong>与<strong>最优</strong>。Ensemble 会平均多个分离器的输出，残差互相抵消但耗时成倍；RoFormer 系列需要先下载权重。</div>
+          </details>
           <div class="action-row"><span class="preset-hint" id="sepHint">Demucs htdemucs · 人声 / 伴奏</span><button class="convert-btn" id="sepBtn"><span class="convert-btn-main">开始分离</span><span class="convert-btn-sub">仅提取音轨</span></button></div>
         </section>
         <section class="panel output-panel">

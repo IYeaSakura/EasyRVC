@@ -607,7 +607,7 @@ class TestOfflineConversionProfile:
         )
         assert settings.f0_clip is True
         assert settings.octave_protect is True
-        assert settings.index_smoothing == 0.35
+        assert settings.index_smoothing == 0.75
         assert settings.clear_protect == 0.33
         assert settings.post_chain is False
         assert settings.loudness_normalize is False

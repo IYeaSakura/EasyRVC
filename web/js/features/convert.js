@@ -117,6 +117,11 @@ export async function startConversion() {
   form.append("clear_protect", $("#cvClearProtect").value);
   form.append("post_chain", $("#cvPostChain").value);
   form.append("loudness_normalize", $("#cvLoudness").value);
+  form.append("separation_backend", $("#cvSeparationBackend")?.value || "htdemucs");
+  form.append("separation_shifts", $("#cvSeparationShifts")?.value || "1");
+  form.append("separation_overlap", $("#cvSeparationOverlap")?.value || "0.25");
+  form.append("residual_suppression", $("#cvResidual")?.value || "0");
+  form.append("denoise", $("#cvDenoise")?.value || "0");
 
   state.busy = true;
   state.job = null;
@@ -542,6 +547,38 @@ function applyEnhancements(config) {
   }
 }
 
+/** Fill the separation backend picker from the backend metadata. */
+export async function loadSeparationBackends() {
+  try {
+    const info = await api("/api/separate/backends");
+    const select = $("#cvSeparationBackend");
+    if (!select) return;
+    const backends = info.backends || {};
+    const recommended = info.recommended;
+    const best = info.best;
+    select.innerHTML = Object.entries(backends)
+      .map(([key, meta]) => {
+        const tags = [];
+        if (key === recommended) tags.push("推荐");
+        if (key === best) tags.push("最优");
+        const label = `${meta.label}${tags.length ? `（${tags.join(" · ")}）` : ""}`;
+        const disabled = meta.available ? "" : " disabled";
+        const hint = meta.available
+          ? `${meta.note}${meta.sdr ? ` · 人声 SDR ${meta.sdr}` : ""}`
+          : `${meta.note} · ${meta.reason || "当前不可用"}`;
+        return `<option value="${key}"${disabled}>${escapeHtml(label)}</option>`;
+      })
+      .join("");
+    for (const option of select.options) {
+      const meta = backends[option.value];
+      if (meta) option.title = `${meta.note}${meta.sdr ? ` · SDR ${meta.sdr}` : ""}`;
+    }
+    if (recommended && backends[recommended]?.available) select.value = recommended;
+  } catch (error) {
+    /* keep the default option */
+  }
+}
+
 export async function loadConvertRecommended() {
   try {
     const info = await api("/api/convert/recommended");
@@ -560,4 +597,5 @@ export function initConvertTab() {
   drawPlaceholder($("#inputWave"), "#38bdf8");
   restorePreferences();
   loadConvertRecommended();
+  loadSeparationBackends();
 }

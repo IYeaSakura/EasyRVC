@@ -32,6 +32,13 @@ def hf_endpoint() -> str:
     return os.environ.get("EASYRVC_HF_ENDPOINT", DEFAULT_HF).rstrip("/")
 
 
+def separator_dir() -> Path:
+    """Where the optional RoFormer weights live."""
+    path = BASE_ASSETS / "separators"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def torch_checkpoints() -> Path:
     """Where ``torch.hub`` looks for Demucs, matching what the engine reads."""
     try:
@@ -126,6 +133,32 @@ ASSETS: tuple[Asset, ...] = (
         note="整首歌分离人声与伴奏（htdemucs）",
         mirrors=(
             "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
+        ),
+    ),
+    Asset(
+        id="separator_roformer",
+        label="BS-RoFormer 分离权重",
+        group="separator",
+        path=separator_dir() / "bs_roformer.ckpt",
+        size=0,
+        sha256=None,
+        note="公开最强的人声分离器；体积较大，下载耗时较长",
+        mirrors=(
+            "{hf}/1Mohammad/model_bs_roformer/resolve/main/"
+            "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+        ),
+    ),
+    Asset(
+        id="separator_melband",
+        label="Mel-Band RoFormer 分离权重",
+        group="separator",
+        path=separator_dir() / "mel_band_roformer.ckpt",
+        size=0,
+        sha256=None,
+        note="频带切分 + 线性注意力，显存友好",
+        mirrors=(
+            "{hf}/empz/mel_band_roformers/resolve/main/"
+            "mel_band_roformer_vocals.ckpt",
         ),
     ),
 )

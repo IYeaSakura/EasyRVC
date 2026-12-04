@@ -59,7 +59,7 @@ RECOMMENDED: dict[str, Any] = {
     "f0_min": 55,
     "f0_max": 1100,
     "octave_protect": True,
-    "index_smoothing": 0.35,
+    "index_smoothing": 0.75,
     "gate_adaptive": True,
     "gate_margin_db": 12.0,
     "gate_db": -50.0,
@@ -133,7 +133,7 @@ class RealtimeConfig:
     f0_clip: bool = True
     octave_protect: bool = True
     stateful_filter: bool = True
-    index_smoothing: float = 0.35
+    index_smoothing: float = 0.75
     loudness_normalize: bool = True
     target_dbfs: float = -20.0
     warmup_chunks: int = 1
@@ -237,7 +237,7 @@ class RealtimeConfig:
             f0_clip=bool(payload.get("f0_clip", True)),
             octave_protect=bool(payload.get("octave_protect", True)),
             stateful_filter=bool(payload.get("stateful_filter", True)),
-            index_smoothing=_number(payload, "index_smoothing", 0.35),
+            index_smoothing=_number(payload, "index_smoothing", 0.75),
             loudness_normalize=bool(payload.get("loudness_normalize", True)),
             target_dbfs=_number(payload, "target_dbfs", -20.0),
             warmup_chunks=_integer(payload, "warmup_chunks", 1),

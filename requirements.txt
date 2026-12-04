@@ -20,3 +20,9 @@ edge-tts>=7.0
 # Get-song: Bilibili/MV downloads go through yt-dlp. Optional at runtime — the
 # node reports the Bilibili source as unavailable when it is missing.
 yt-dlp>=2024.8
+
+# RoFormer separation (the model code itself is vendored in vendor/bs_roformer)
+einops>=0.8.0
+einx>=0.3.0
+beartype>=0.18.0
+hyper-connections>=0.4.4

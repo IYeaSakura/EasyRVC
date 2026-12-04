@@ -1,7 +1,7 @@
 /* The separation tab: Demucs stems without an RVC pass. */
 
 import { api } from "../core/api.js";
-import { $, $$, on } from "../core/dom.js";
+import { $, $$, escapeHtml, on } from "../core/dom.js";
 import { fmt } from "../core/format.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
@@ -69,6 +69,11 @@ export async function startSeparation() {
     const form = new FormData();
     form.append("file", state.sepFile);
     form.append("device", sepDevice());
+    form.append("backend", $("#sepBackend")?.value || "htdemucs");
+    form.append("shifts", $("#sepShifts")?.value || "1");
+    form.append("overlap", $("#sepOverlap")?.value || "0.25");
+    form.append("residual_suppression", $("#sepResidual")?.value || "0");
+    form.append("denoise", $("#sepDenoise")?.value || "0");
     const payload = await api("/api/separate", { method: "POST", body: form });
     state.sepJob = payload.job;
     while (state.sepJob && !["done", "failed", "cancelled"].includes(state.sepJob.status)) {
@@ -120,7 +125,52 @@ function renderSeparation(job) {
     .join("");
 }
 
+/** Fill the separation backend picker from the backend metadata. */
+export async function loadSeparationBackends() {
+  try {
+    const info = await api("/api/separate/backends");
+    const select = $("#sepBackend");
+    if (!select) return;
+    const backends = info.backends || {};
+    select.innerHTML = Object.entries(backends)
+      .map(([key, meta]) => {
+        const tags = [];
+        if (key === info.recommended) tags.push("推荐");
+        if (key === info.best) tags.push("最优");
+        const label = `${meta.label}${tags.length ? `（${tags.join(" · ")}）` : ""}`;
+        const disabled = meta.available ? "" : " disabled";
+        return `<option value="${key}"${disabled}>${escapeHtml(label)}</option>`;
+      })
+      .join("");
+    for (const option of select.options) {
+      const meta = backends[option.value];
+      if (meta) {
+        option.title = meta.available
+          ? `${meta.note}${meta.sdr ? ` · 人声 SDR ${meta.sdr}` : ""}`
+          : `${meta.note} · ${meta.reason || "当前不可用"}`;
+      }
+    }
+    if (info.recommended && backends[info.recommended]?.available) {
+      select.value = info.recommended;
+    }
+    const hint = $("#sepHint");
+    if (hint) {
+      const current = backends[select.value];
+      hint.textContent = current
+        ? `${current.label} · ${current.note}`
+        : "分离算法";
+    }
+    select.addEventListener("change", () => {
+      const meta = backends[select.value];
+      if (hint && meta) hint.textContent = `${meta.label} · ${meta.note}`;
+    });
+  } catch (error) {
+    /* keep the default option */
+  }
+}
+
 export function bindSeparation() {
+  loadSeparationBackends();
   const drop = $("#sepDropzone");
   const input = $("#sepFileInput");
   if (!drop || !input) return;

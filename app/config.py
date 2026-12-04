@@ -240,7 +240,7 @@ RECOMMENDED_OFFLINE: dict[str, Any] = {
     "f0_min": 55,
     "f0_max": 1100,
     "octave_protect": True,
-    "index_smoothing": 0.35,
+    "index_smoothing": 0.75,
     "clear_protect": 0.33,
     "post_chain": False,
     "loudness_normalize": False,

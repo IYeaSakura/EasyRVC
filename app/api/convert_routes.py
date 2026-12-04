@@ -59,6 +59,19 @@ def _public(job: dict[str, Any]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------- routes
+@router.get("/api/separate/backends")
+def separate_backends():
+    """The separation backends and their availability."""
+    from .. import separator as separator_module
+
+    state = separator_module.status()
+    return {
+        "backends": state["backends"],
+        "recommended": state["recommended_backend"],
+        "best": state["best_backend"],
+    }
+
+
 @router.get("/api/convert/recommended")
 def convert_recommended():
     """The enhancement profile the WebUI applies in 新手 mode."""
@@ -86,10 +99,15 @@ async def convert(
     f0_max: int = Form(1100),
     f0_clip: bool = Form(True),
     octave_protect: bool = Form(True),
-    index_smoothing: float = Form(0.35),
+    index_smoothing: float = Form(0.75),
     clear_protect: float = Form(0.33),
     post_chain: bool = Form(False),
     loudness_normalize: bool = Form(False),
+    separation_backend: str = Form("htdemucs"),
+    separation_shifts: int = Form(1),
+    separation_overlap: float = Form(0.25),
+    residual_suppression: float = Form(0.0),
+    denoise: float = Form(0.0),
 ):
     _guard_engine_idle()
     config = settings(
@@ -114,6 +132,11 @@ async def convert(
         clear_protect=clear_protect,
         post_chain=post_chain,
         loudness_normalize=loudness_normalize,
+        separation_backend=separation_backend,
+        separation_shifts=separation_shifts,
+        separation_overlap=separation_overlap,
+        residual_suppression=residual_suppression,
+        denoise=denoise,
     )
     try:
         stored = await uploads().save(file)
@@ -133,6 +156,11 @@ async def separate_only(
     request: Request,
     file: UploadFile = File(...),
     device: str = Form("gpu"),
+    backend: str = Form("htdemucs"),
+    shifts: int = Form(1),
+    overlap: float = Form(0.25),
+    residual_suppression: float = Form(0.0),
+    denoise: float = Form(0.0),
 ):
     """Demucs-only task: return vocals and accompaniment, no RVC conversion."""
     _guard_engine_idle()
@@ -163,7 +191,14 @@ async def separate_only(
         keep_accompaniment=True,
         segment_seconds=0,
         segment_action="merge",
-        extra_params={"task": "separate"},
+        extra_params={
+            "task": "separate",
+            "separation_backend": backend,
+            "separation_shifts": shifts,
+            "separation_overlap": overlap,
+            "residual_suppression": residual_suppression,
+            "denoise": denoise,
+        },
     )
     db().update(job["id"], input_duration=round(stored.info.duration, 3))
     return _public(job)

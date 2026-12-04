@@ -54,6 +54,18 @@ class TestLearningFormulas:
             "mathcal", "mathfrak", "overset", "underset", "hline", "choose",
             "varnothing", "infin", "imath", "jmath", "prime", "circ",
             "lor", "land", "wedge", "vee", "leftrightarrow", "Rightarrow",
+            "Rightarrow", "Leftarrow", "to", "gets", "colon", "varepsilon",
+            "phi", "psi", "omega", "Omega", "Delta", "Lambda", "Sigma",
+            "mathrm", "text", "textbf", "textit", "mathbb", "mathcal", "hbar",
+            "dot", "ddot", "vec", "angle", "triangle", "square", "diamond",
+            "ldots", "cdots", "vdots", "ddots", "ne", "equiv", "approx",
+            "pm", "mp", "ge", "le", "ll", "gg", "subset", "supset", "cap",
+            "cup", "setminus", "oplus", "ominus", "otimes", "oslash",
+            "pi", "theta", "gamma", "zeta", "eta", "kappa", "rho", "sigma",
+            "mu", "nu", "lambda", "tau", "epsilon", "varepsilon", "partial",
+            "nabla", "int", "iint", "oint", "iint", "iint", "prod", "sum",
+            "pm", "pmatrix", "bmatrix", "cases", "substack", "overset",
+            "underset", "stackrel", "binom", "choose", "text", "textnormal",
         }
         for tex in formulas():
             for command in re.findall(r"\\([a-zA-Z]+)", tex):

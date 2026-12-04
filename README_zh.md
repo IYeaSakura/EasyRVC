@@ -242,6 +242,32 @@ license=个人非商业
 噪声门会跟踪噪声底并按“底噪 + 裕度”自动抬门限，
 帧级清音保护让呼吸与气声少被换声；F0 后端另备 FCPE（需安装 `torchfcpe` 并提供权重）。
 状态区会实时显示噪声底、门限与 SOLA 接缝相关度，方便量化接缝质量。
+### 人声分离：五种算法可选
+
+专业模式可以选择分离器：`HT-Demucs`（默认，快）、`HT-Demucs FT`（Demucs 内置的 4 模型融合，
+**本项目内置的最优选项**）、`MDX Extra / MDX Extra (量化) / MDX`、`HT-Demucs 6 轨`、
+`BS-RoFormer` 与 `Mel-Band RoFormer`（时频双轴注意力，公开最强，需要权重），以及
+**`Ensemble`**——自动挑选可用成员并平均人声轨，不同架构的残差互不相关，因此能互相抵消。
+分离器之外还提供**残留伴奏抑制**（维纳掩码，合成实验误差 −58%）与**人声降噪**（过抑制谱减）。
+RoFormer 的模型代码按 `vendor/` 模式内置（MIT，见 `vendor/bs_roformer/README.md`），
+权重由 `scripts/download_models.py --separator` 下载。
+
+### 代码结构
+
+转换引擎已从 900 行的单文件拆成按职责分层的包：
+
+```text
+app/engine/          types（契约与异常）· loader（模型生命周期）· planner（分段与长度）
+                     runner（作业执行顺序）· metrics（硬件采样）· __init__（RVCEngine 门面）
+app/dsp.py           离线与实时共用的纯 DSP（高通 / 响度 / 压缩 / 后处理链）
+app/realtime/        实时变声（配置 · DSP · 设备 · 转换 · 会话 · 管理）
+app/separator.py     分离后端（Demucs 家族 / RoFormer / Ensemble）与后处理
+vendor/rvc/          内置的 RVC 推理核心（沿用上游许可）
+vendor/bs_roformer/  内置的 RoFormer 模型代码（MIT）
+```
+
+依赖方向单向：`runner → loader / planner`，`engine` 不依赖 `realtime`，`app/dsp.py` 被两者共用。
+
 离线转换同样提供这批增强开关（F0 范围裁剪、倍频保护、索引检索时序平滑、帧级清音保护、
 输出后处理链、响度归一化），在「专业模式 → 高级参数」里逐项开关；默认按离线推荐
 （只开去伪音类、关闭会改变素材手感的后处理与响度），推荐值由 `GET /api/convert/recommended` 提供。
