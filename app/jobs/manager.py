@@ -204,6 +204,14 @@ class JobManager:
         accompaniment_gain_db: float = 0.0,
         segment_seconds: int = 0,
         segment_action: str = "merge",
+        f0_min: int = 55,
+        f0_max: int = 1100,
+        f0_clip: bool = True,
+        octave_protect: bool = True,
+        index_smoothing: float = 0.35,
+        clear_protect: float = 0.33,
+        post_chain: bool = False,
+        loudness_normalize: bool = False,
         extra_params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Queue a conversion (or separation/TTS, marked through ``extra_params``)."""
@@ -224,6 +232,14 @@ class JobManager:
             "accompaniment_gain_db": round(float(accompaniment_gain_db), 2),
             "segment_seconds": int(segment_seconds),
             "segment_action": segment_action,
+            "f0_min": int(f0_min),
+            "f0_max": int(f0_max),
+            "f0_clip": bool(f0_clip),
+            "octave_protect": bool(octave_protect),
+            "index_smoothing": round(float(index_smoothing), 3),
+            "clear_protect": round(float(clear_protect), 3),
+            "post_chain": bool(post_chain),
+            "loudness_normalize": bool(loudness_normalize),
         }
         if extra_params:
             params.update(extra_params)

@@ -665,3 +665,54 @@ class TestOfflineConversionProfile:
         assert request.f0_clip is False
         assert request.post_chain is True
         assert request.loudness_normalize is True
+
+
+class TestJobParameterPlumbing:
+    """Every keyword produced by the settings must reach the job manager."""
+
+    def test_job_kwargs_are_accepted_by_the_manager(self):
+        import inspect
+
+        from app.jobs.manager import JobManager
+        from app.services.conversion import ConversionSettings
+
+        settings = ConversionSettings.build(
+            device="cpu",
+            f0_device="cpu",
+            model_id="yae",
+            keep_accompaniment=False,
+        )
+        accepted = inspect.signature(JobManager.create).parameters
+        for key in settings.as_job_kwargs():
+            assert key in accepted, key
+
+    def test_request_reads_the_enhancement_switches_from_the_job(self):
+        from app.engine import ConversionRequest
+        from app.jobs.tasks import ConvertTask
+
+        class _Context:
+            job = {
+                "input_path": "a.wav",
+                "model_id": "yae",
+                "f0_device": "cpu",
+            }
+            params = {
+                "f0_min": 70,
+                "f0_max": 900,
+                "f0_clip": False,
+                "octave_protect": False,
+                "index_smoothing": 0.1,
+                "clear_protect": 0.2,
+                "post_chain": True,
+                "loudness_normalize": True,
+            }
+            device = "cpu"
+
+        request = ConvertTask._request(_Context(), Path("b.wav"))
+        assert request.f0_min == 70
+        assert request.f0_max == 900
+        assert request.f0_clip is False
+        assert request.index_smoothing == 0.1
+        assert request.clear_protect == 0.2
+        assert request.post_chain is True
+        assert request.loudness_normalize is True
