@@ -285,6 +285,32 @@ converted with the selected RVC model.
 The sun / moon button in the top bar switches light and dark. It follows the system on first
 visit and remembers your choice afterwards.
 
+### Settings and interface level
+
+![Settings](docs/settings.png)
+
+Everything configurable now lives in **Settings**, with a section nav on the left:
+
+| Section | What is in it |
+|---|---|
+| Start | Interface level, live overview (models / device / separation / sources), three-step guide |
+| Voice models | Scan results for `models/`, import `.pth` + optional `.index` |
+| Song sources | Per-platform status, button to open the credential dialog |
+| Relay | Relay URL, agent token, start / stop / test |
+| Runtime | GPU, CUDA, PyTorch, FAISS, API keys |
+| API & debug | Endpoint list and debug log (expert level only) |
+| About | Version, repository links, model licensing |
+
+The **新手 / 专业** switch in the top bar controls how much of the UI you see:
+
+- **新手 (beginner)** — the conversion page keeps only pitch and index rate; everything else stays
+  at the model's recommended values. F0 method, repeats, segmentation, protect and RMS mix are
+  folded away, and the API/debug section is hidden from Settings.
+- **专业 (expert)** — every parameter is visible and the advanced block is expanded by default.
+
+The level and the last settings section you visited are remembered in `localStorage`, so a refresh
+keeps you where you were.
+
 ---
 
 ## Option A: public EasyRVC
@@ -894,8 +920,8 @@ web/                 WebUI: plain HTML/CSS/JS, no build step, ES modules
   js/main.js         entry: binds features, decides the first screen
   js/nav.js          tab routing and enter hooks
   js/core/           dom / format / api / toast / state / waveform / logs
-  js/features/       theme auth system models controls prefs convert
-                     separate songs tts realtime relay research
+  js/features/       theme auth system models controls prefs level convert
+                     separate songs tts realtime relay research settings
   theme.css          light / dark theme layer
 relay/               public relay and local agent
   server.py          relay wiring (middleware / lifespan)

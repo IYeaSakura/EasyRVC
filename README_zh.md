@@ -284,6 +284,30 @@ license=个人非商业
 
 右上角太阳/月亮按钮切换浅色/深色；首次跟随系统，之后记住选择。
 
+### 设置与界面档位
+
+![EasyRVC 设置](docs/settings.png)
+
+所有配置都收在「设置」里，左侧是分区导航，右侧只显示当前分区：
+
+| 分区 | 内容 |
+|---|---|
+| 起步 | 界面档位、当前状态（模型 / 设备 / 分离 / 音源）、三步上手 |
+| 音色模型 | `models/` 扫描结果、导入 `.pth` + 可选 `.index` |
+| 取歌音源 | 各平台状态、打开登录凭据 |
+| 中转节点 | Relay 地址、Agent Token、启动 / 停止 / 测试 |
+| 运行环境 | GPU、CUDA、PyTorch、FAISS 检测与 API 密钥 |
+| 接口与调试 | 接口清单与调试日志（仅专业档可见） |
+| 关于 | 版本、仓库地址、模型授权 |
+
+顶栏的 **新手 / 专业** 开关控制信息密度：
+
+- **新手**：转换台只留音高与索引率，其余参数沿用模型推荐值；F0 算法、重复运行、分段策略、
+  保护率、音量包络全部折叠，设置里的「接口与调试」也会隐藏；
+- **专业**：全部参数可见，高级参数默认展开。
+
+档位和上次停留的分区都记在 `localStorage`，刷新页面不会跳回去。
+
 ---
 
 ## 方案 A：公网 EasyRVC 直接调用
@@ -765,7 +789,7 @@ RELAY_API_KEYS=relay_key_1,relay_key_2
 
 ## 算力节点设置页
 
-本地 EasyRVC 的 **关于 → 中转节点** 就是算力节点的通信设置页。它解决的是“我不想改环境变量、不想手写 agent 命令”的问题。
+本地 EasyRVC 的 **设置 → 中转节点** 就是算力节点的通信设置页。它解决的是“我不想改环境变量、不想手写 agent 命令”的问题。
 
 保存后配置文件：
 
@@ -1165,8 +1189,8 @@ web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
   js/main.js         入口：绑定各功能并决定首屏
   js/nav.js          标签页路由与进入钩子
   js/core/           dom / format / api / toast / state / waveform / logs
-  js/features/       theme auth system models controls prefs convert
-                     separate songs tts realtime relay research
+  js/features/       theme auth system models controls prefs level convert
+                     separate songs tts realtime relay research settings
   theme.css          浅色/深色主题层
 relay/               公网 Relay 与本地 Agent
   server.py          Relay 装配（中间件 / 生命周期）
