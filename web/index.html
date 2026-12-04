@@ -171,6 +171,18 @@
               <div class="mini-field"><label for="segmentAction">输出方式</label><select id="segmentAction"><option value="merge" selected>合并为一首</option><option value="separate">同时输出分段</option></select></div>
             </div>
             <div class="field-hint" id="segmentHint">长音频优先在低能量处切开，逐段转换后合并。</div>
+
+            <div class="advanced-grid">
+              <div class="mini-field"><label for="cvF0Clip">F0 范围裁剪</label><select id="cvF0Clip"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+              <div class="mini-field"><label for="cvOctave">倍频保护</label><select id="cvOctave"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+              <div class="mini-field"><label for="cvPostChain">输出后处理</label><select id="cvPostChain"><option value="0" selected>关闭</option><option value="1">开启</option></select></div>
+              <div class="mini-field"><label for="cvLoudness">响度归一化</label><select id="cvLoudness"><option value="0" selected>关闭</option><option value="1">开启</option></select></div>
+              <div class="mini-field"><label for="cvF0Min">F0 下限 Hz</label><input id="cvF0Min" type="number" min="20" max="500" step="5" value="55" /></div>
+              <div class="mini-field"><label for="cvF0Max">F0 上限 Hz</label><input id="cvF0Max" type="number" min="200" max="2000" step="20" value="1100" /></div>
+              <div class="mini-field"><label for="cvIndexSmooth">索引平滑</label><input id="cvIndexSmooth" type="number" min="0" max="0.95" step="0.05" value="0.35" /></div>
+              <div class="mini-field"><label for="cvClearProtect">清音保护</label><input id="cvClearProtect" type="number" min="0" max="0.9" step="0.05" value="0.33" /></div>
+            </div>
+            <div class="field-hint">F0 裁剪与倍频保护只去掉伪音，默认开启；输出后处理与响度归一会改变素材手感，默认关闭。</div>
           </details>
 
           <div class="action-row">

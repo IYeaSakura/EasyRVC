@@ -364,6 +364,23 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     </div>
     <p>检索是按<strong>绝对特征帧</strong>做的，因此同一帧会在相邻两块里各被检索一次。直接使用会让音色在块之间跳；用 EMA 平滑后，块与块之间的音色是连续的。<code>index_smoothing = 0</code> 表示完全不平滑（离线行为）。</p>
 
+    <h3>离线链路的增强开关</h3>
+    <p>离线转换与实时变声共用同一条 RVC 管线，但两者的「边界问题」完全不同，因此优化项也不一样。实时那套（滤波状态、look-ahead、SOLA、噪声门）在离线里没有意义——整段音频一次算完，没有块边界；反过来，实时用不上的<strong>整段级</strong>修正在离线里很有价值。</p>
+    <table>
+      <thead><tr><th>开关</th><th>离线默认</th><th>作用</th><th>与实时的差别</th></tr></thead>
+      <tbody>
+        <tr><td><code>f0_clip</code></td><td>开</td><td>超出人声范围的基频帧判为清音</td><td>相同</td></tr>
+        <tr><td><code>octave_protect</code></td><td>开</td><td>中值滤波 + 倍频下行修正</td><td>相同</td></tr>
+        <tr><td><code>index_smoothing</code></td><td>0.35</td><td>检索结果按绝对帧做 EMA</td><td>离线整段一次检索，帧号连续，无需分段缓存</td></tr>
+        <tr><td><code>clear_protect</code></td><td>0.33</td><td>呼吸/气声帧保留更多原声</td><td>相同，但离线可以直接调到较高值</td></tr>
+        <tr><td><code>post_chain</code></td><td>关</td><td>高通 → 软压缩 → 去齿 → 限幅</td><td>离线输出是素材，默认保持干净</td></tr>
+        <tr><td><code>loudness_normalize</code></td><td>关</td><td>把输入响度对齐到训练分布</td><td>离线应保留原始响度关系，由混音环节决定</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <strong>为什么离线不需要「有状态滤波」：</strong>流式链路里 <code>filtfilt</code> 无法跨块延续状态，所以要换成有状态 IIR；离线整段一次滤波，零相位 <code>filtfilt</code> 本身就是最优解。同理，离线也不需要 look-ahead 与 SOLA——段与段之间已有等功率交叉淡化，唯一需要小心的是<strong>分段点落在辅音上</strong>，因此切点选择优先找波形包络的局部能量最小处。
+    </div>
+
     <h3>与公开 SOTA 的取舍</h3>
     <table>
       <thead><tr><th>方案</th><th class="num">延迟</th><th class="num">SECS↑</th><th class="num">CER↓</th><th>是否需要训练</th><th>本项目</th></tr></thead>

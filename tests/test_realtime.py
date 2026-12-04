@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -590,3 +591,77 @@ class TestSessionFallback:
         assert second > first
         # 320 ms is 16 frames at the 50 fps feature rate.
         assert second - first == 16
+
+
+class TestOfflineConversionProfile:
+    """The offline pipeline exposes the same enhancements as switches."""
+
+    def test_settings_carry_the_enhancement_switches(self):
+        from app.services.conversion import ConversionSettings
+
+        settings = ConversionSettings.build(
+            device="cpu",
+            f0_device="cpu",
+            model_id="feiyu",
+            keep_accompaniment=False,
+        )
+        assert settings.f0_clip is True
+        assert settings.octave_protect is True
+        assert settings.index_smoothing == 0.35
+        assert settings.clear_protect == 0.33
+        assert settings.post_chain is False
+        assert settings.loudness_normalize is False
+
+    def test_invalid_enhancement_values_are_rejected(self):
+        from app.services.conversion import ConversionSettings
+        from app.services.errors import ServiceError
+
+        with pytest.raises(ServiceError):
+            ConversionSettings.build(
+                device="cpu",
+                f0_device="cpu",
+                model_id="feiyu",
+                keep_accompaniment=False,
+                f0_min=400,
+                f0_max=200,
+            )
+        with pytest.raises(ServiceError):
+            ConversionSettings.build(
+                device="cpu",
+                f0_device="cpu",
+                model_id="feiyu",
+                keep_accompaniment=False,
+                index_smoothing=1.5,
+            )
+
+    def test_recommended_offline_profile_matches_the_defaults(self):
+        from app.config import recommended_offline_payload
+        from app.services.conversion import ConversionSettings
+
+        recommended = recommended_offline_payload()
+        settings = ConversionSettings.build(
+            device="cpu",
+            f0_device="cpu",
+            model_id="feiyu",
+            keep_accompaniment=False,
+            **recommended,
+        )
+        for key, value in recommended.items():
+            assert getattr(settings, key) == value, key
+
+    def test_engine_request_accepts_the_enhancement_switches(self):
+        from app.engine import ConversionRequest
+
+        request = ConversionRequest(
+            input_path=Path("a.wav"),
+            output_path=Path("b.wav"),
+            f0_clip=False,
+            octave_protect=False,
+            index_smoothing=0.0,
+            clear_protect=0.0,
+            post_chain=True,
+            loudness_normalize=True,
+        )
+        assert request.f0_clip is False
+        assert request.post_chain is True
+        assert request.loudness_normalize is True

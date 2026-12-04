@@ -230,6 +230,28 @@ def get_model(model_id: str | None = None) -> ModelState:
     return models[key]
 
 
+#: Recommended configuration for the offline conversion pipeline.
+#:
+#: The offline path keeps the material clean by default: the post-processing
+#: chain and the loudness control stay off, while the pitch-tracking fixes
+#: are on because they only remove artefacts.
+RECOMMENDED_OFFLINE: dict[str, Any] = {
+    "f0_clip": True,
+    "f0_min": 55,
+    "f0_max": 1100,
+    "octave_protect": True,
+    "index_smoothing": 0.35,
+    "clear_protect": 0.33,
+    "post_chain": False,
+    "loudness_normalize": False,
+}
+
+
+def recommended_offline_payload() -> dict[str, Any]:
+    """A copy of the recommended offline configuration."""
+    return dict(RECOMMENDED_OFFLINE)
+
+
 def base_asset_status() -> dict[str, Any]:
     contentvec = BASE_ASSETS / "contentvec" / "pytorch_model.bin"
     contentvec_cfg = BASE_ASSETS / "contentvec" / "config.json"

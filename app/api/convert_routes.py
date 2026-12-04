@@ -20,6 +20,7 @@ from ..config import (
     MAX_UPLOAD_BYTES,
     get_model,
     get_models,
+    recommended_offline_payload,
 )
 from ..services.conversion import ConversionSettings
 from ..services.errors import ServiceError
@@ -58,6 +59,12 @@ def _public(job: dict[str, Any]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------- routes
+@router.get("/api/convert/recommended")
+def convert_recommended():
+    """The enhancement profile the WebUI applies in 新手 mode."""
+    return {"recommended": recommended_offline_payload()}
+
+
 @router.post("/api/convert")
 async def convert(
     request: Request,
@@ -75,6 +82,14 @@ async def convert(
     accompaniment_gain_db: float = Form(0.0),
     segment_seconds: int = Form(60),
     segment_action: str = Form("merge"),
+    f0_min: int = Form(55),
+    f0_max: int = Form(1100),
+    f0_clip: bool = Form(True),
+    octave_protect: bool = Form(True),
+    index_smoothing: float = Form(0.35),
+    clear_protect: float = Form(0.33),
+    post_chain: bool = Form(False),
+    loudness_normalize: bool = Form(False),
 ):
     _guard_engine_idle()
     config = settings(
@@ -91,6 +106,14 @@ async def convert(
         accompaniment_gain_db=accompaniment_gain_db,
         segment_seconds=segment_seconds,
         segment_action=segment_action,
+        f0_min=f0_min,
+        f0_max=f0_max,
+        f0_clip=f0_clip,
+        octave_protect=octave_protect,
+        index_smoothing=index_smoothing,
+        clear_protect=clear_protect,
+        post_chain=post_chain,
+        loudness_normalize=loudness_normalize,
     )
     try:
         stored = await uploads().save(file)

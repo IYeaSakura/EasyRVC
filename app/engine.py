@@ -17,6 +17,7 @@ import numpy as np
 from . import audio as audio_io
 from . import separator
 from .logging_setup import LOGGER
+from .dsp import LoudnessNormalizer, OutputChain
 from .config import (
     MAX_DURATION_SECONDS,
     ModelState,
@@ -53,6 +54,15 @@ class ConversionRequest:
     accompaniment_gain_db: float = 0.0
     segment_seconds: int = 0
     segment_action: str = "merge"
+    # Algorithmic enhancements; every one of them can be switched off.
+    f0_min: int = 55
+    f0_max: int = 1100
+    f0_clip: bool = True
+    octave_protect: bool = True
+    index_smoothing: float = 0.35
+    clear_protect: float = 0.33
+    post_chain: bool = False
+    loudness_normalize: bool = False
 
 
 @dataclass
@@ -555,6 +565,11 @@ class RVCEngine:
         except Exception as exc:
             raise EngineError(f"音频解码失败: {exc}") from exc
         audio = audio_io.normalize_peak(audio, 0.95)
+        if request.loudness_normalize:
+            # Align the level with the material the model was trained on.
+            # The follower keeps the ramp gradual instead of a hard jump.
+            normalizer = LoudnessNormalizer(16000, target_dbfs=-20.0)
+            audio = normalizer.process(audio)
         duration = len(audio) / 16000.0
         if duration < 0.6:
             raise EngineError("音频太短，请上传至少 0.6 秒的清晰人声")
@@ -614,6 +629,9 @@ class RVCEngine:
                     )
 
             vc.progress_callback = on_fraction
+            # The retrieval cache is keyed by absolute feature frame, so each
+            # segment starts a fresh one.
+            embedding_cache: dict[int, Any] = {}
             try:
                 import torch
 
@@ -639,6 +657,15 @@ class RVCEngine:
                     f0_autotune_strength=1.0,
                     proposed_pitch=False,
                     proposed_pitch_threshold=155.0,
+                    # Enhancements (all switchable, see ConversionRequest).
+                    f0_min=int(request.f0_min),
+                    f0_max=int(request.f0_max),
+                    clip_range=bool(request.f0_clip),
+                    octave_protect=bool(request.octave_protect),
+                    index_smoothing=float(request.index_smoothing),
+                    clear_protect=float(request.clear_protect),
+                    frame_offset=0,
+                    embedding_cache=embedding_cache,
                 )
                 if loaded.device == "gpu":
                     torch.cuda.synchronize()
@@ -718,6 +745,16 @@ class RVCEngine:
                 merged[position:end] = piece[: end - position]
         output = merged
         self._check_cancel(cancel)
+        if request.post_chain:
+            if progress:
+                progress("postprocess", 0.92, "正在做输出后处理（高通 / 压缩 / 去齿）…")
+            chain = OutputChain(
+                output_sr,
+                highpass_hz=70.0,
+                compressor=True,
+                de_ess=True,
+            )
+            output = chain.process(output)
         mix_seconds = 0.0
         if separation is not None:
             if progress:

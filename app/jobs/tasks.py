@@ -85,6 +85,14 @@ class ConvertTask(TaskRunner):
             accompaniment_gain_db=float(params.get("accompaniment_gain_db", 0.0)),
             segment_seconds=int(params.get("segment_seconds", 0)),
             segment_action=str(params.get("segment_action", "merge")),
+            f0_min=int(params.get("f0_min", 55)),
+            f0_max=int(params.get("f0_max", 1100)),
+            f0_clip=bool(params.get("f0_clip", True)),
+            octave_protect=bool(params.get("octave_protect", True)),
+            index_smoothing=float(params.get("index_smoothing", 0.35)),
+            clear_protect=float(params.get("clear_protect", 0.33)),
+            post_chain=bool(params.get("post_chain", False)),
+            loudness_normalize=bool(params.get("loudness_normalize", False)),
         )
 
 

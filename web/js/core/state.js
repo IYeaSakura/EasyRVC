@@ -35,6 +35,7 @@ export const state = {
   realtimeTimer: null,
   realtimeRunning: false,
   realtimeRecommended: null,
+  convertRecommended: null,
   auth: { enabled: false, authenticated: true, kind: "local" },
   nodeMode: false,
   relay: null,

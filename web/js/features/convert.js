@@ -109,6 +109,14 @@ export async function startConversion() {
   form.append("keep_accompaniment", state.keepAccompaniment ? "true" : "false");
   form.append("segment_seconds", $("#segmentSeconds").value);
   form.append("segment_action", $("#segmentAction").value);
+  form.append("f0_min", $("#cvF0Min").value);
+  form.append("f0_max", $("#cvF0Max").value);
+  form.append("f0_clip", $("#cvF0Clip").value);
+  form.append("octave_protect", $("#cvOctave").value);
+  form.append("index_smoothing", $("#cvIndexSmooth").value);
+  form.append("clear_protect", $("#cvClearProtect").value);
+  form.append("post_chain", $("#cvPostChain").value);
+  form.append("loudness_normalize", $("#cvLoudness").value);
 
   state.busy = true;
   state.job = null;
@@ -506,7 +514,50 @@ export function bindConvertControls() {
   });
 }
 
+/* Enhancement switches of the offline pipeline. The values come from the
+   backend so the page and the engine never disagree about the defaults. */
+const ENHANCEMENT_FIELDS = {
+  f0_min: "#cvF0Min",
+  f0_max: "#cvF0Max",
+  index_smoothing: "#cvIndexSmooth",
+  clear_protect: "#cvClearProtect",
+};
+
+const ENHANCEMENT_SWITCHES = {
+  f0_clip: "#cvF0Clip",
+  octave_protect: "#cvOctave",
+  post_chain: "#cvPostChain",
+  loudness_normalize: "#cvLoudness",
+};
+
+function applyEnhancements(config) {
+  if (!config) return;
+  for (const [key, selector] of Object.entries(ENHANCEMENT_FIELDS)) {
+    const node = $(selector);
+    if (node && config[key] !== undefined) node.value = String(config[key]);
+  }
+  for (const [key, selector] of Object.entries(ENHANCEMENT_SWITCHES)) {
+    const node = $(selector);
+    if (node && config[key] !== undefined) node.value = config[key] ? "1" : "0";
+  }
+}
+
+export async function loadConvertRecommended() {
+  try {
+    const info = await api("/api/convert/recommended");
+    const config = info.recommended || info;
+    state.convertRecommended = config;
+    // The beginner profile always uses the recommended enhancement set.
+    if (document.documentElement.dataset.level !== "expert") {
+      applyEnhancements(config);
+    }
+  } catch (error) {
+    /* keep the markup defaults */
+  }
+}
+
 export function initConvertTab() {
   drawPlaceholder($("#inputWave"), "#38bdf8");
   restorePreferences();
+  loadConvertRecommended();
 }

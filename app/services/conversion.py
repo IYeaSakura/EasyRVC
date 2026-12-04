@@ -29,6 +29,14 @@ class ConversionSettings:
     accompaniment_gain_db: float
     segment_seconds: int
     segment_action: str
+    f0_min: int
+    f0_max: int
+    f0_clip: bool
+    octave_protect: bool
+    index_smoothing: float
+    clear_protect: float
+    post_chain: bool
+    loudness_normalize: bool
 
     # ------------------------------------------------------------------ build
     @classmethod
@@ -48,6 +56,14 @@ class ConversionSettings:
         accompaniment_gain_db: float = 0.0,
         segment_seconds: int = 60,
         segment_action: str = "merge",
+        f0_min: int = 55,
+        f0_max: int = 1100,
+        f0_clip: bool = True,
+        octave_protect: bool = True,
+        index_smoothing: float = 0.35,
+        clear_protect: float = 0.33,
+        post_chain: bool = False,
+        loudness_normalize: bool = False,
     ) -> "ConversionSettings":
         device = str(device).lower().strip()
         f0_device = str(f0_device).lower().strip()
@@ -73,6 +89,14 @@ class ConversionSettings:
             raise ServiceError("分段长度必须是 0/30/60/90/120 秒", 422)
         if segment_action not in ("merge", "separate"):
             raise ServiceError("分段输出方式必须是 merge 或 separate", 422)
+        if not (20 <= int(f0_min) <= 500) or not (200 <= int(f0_max) <= 2000):
+            raise ServiceError("F0 范围不合法", 422)
+        if int(f0_min) >= int(f0_max):
+            raise ServiceError("F0 下限必须小于上限", 422)
+        if not (0.0 <= float(index_smoothing) <= 0.95):
+            raise ServiceError("索引平滑必须在 0 到 0.95 之间", 422)
+        if not (0.0 <= float(clear_protect) <= 0.9):
+            raise ServiceError("清音保护必须在 0 到 0.9 之间", 422)
         if keep_accompaniment and not separator.status()["ready"]:
             raise ServiceError(
                 "Demucs 人声分离未就绪。运行 scripts/download_models.py --separator，"
@@ -99,6 +123,14 @@ class ConversionSettings:
             accompaniment_gain_db=float(accompaniment_gain_db),
             segment_seconds=int(segment_seconds),
             segment_action=segment_action,
+            f0_min=int(f0_min),
+            f0_max=int(f0_max),
+            f0_clip=bool(f0_clip),
+            octave_protect=bool(octave_protect),
+            index_smoothing=float(index_smoothing),
+            clear_protect=float(clear_protect),
+            post_chain=bool(post_chain),
+            loudness_normalize=bool(loudness_normalize),
         )
 
     def as_job_kwargs(self) -> dict[str, Any]:
@@ -117,4 +149,12 @@ class ConversionSettings:
             "accompaniment_gain_db": self.accompaniment_gain_db,
             "segment_seconds": self.segment_seconds,
             "segment_action": self.segment_action,
+            "f0_min": self.f0_min,
+            "f0_max": self.f0_max,
+            "f0_clip": self.f0_clip,
+            "octave_protect": self.octave_protect,
+            "index_smoothing": self.index_smoothing,
+            "clear_protect": self.clear_protect,
+            "post_chain": self.post_chain,
+            "loudness_normalize": self.loudness_normalize,
         }
