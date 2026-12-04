@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>算法说明 · EasyRVC</title>
+<meta name="description" content="EasyRVC 各功能的算法设计、参数含义与公开 SOTA 对比。" />
+<style>
+:root {
+  --bg: #f4f0e7;
+  --panel: #fbf8f1;
+  --line: #d7cfc0;
+  --line-soft: #e8e1d4;
+  --text: #242720;
+  --muted: #64665e;
+  --faint: #8a887c;
+  --accent: #b84c2f;
+  --teal: #2f6b5f;
+  --code-bg: #eee6d7;
+  --node-bg: #f7f1e5;
+  --node-border: #cdc3b0;
+  --sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+}
+html[data-theme="dark"] {
+  --bg: #0b0f14;
+  --panel: #111821;
+  --line: #22303d;
+  --line-soft: #1a2530;
+  --text: #dfe8ee;
+  --muted: #93a5b3;
+  --faint: #6d7f8d;
+  --accent: #e08a5f;
+  --teal: #2dd4bf;
+  --code-bg: #0e151d;
+  --node-bg: #131d27;
+  --node-border: #2b3c4b;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--teal); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+code { font-family: var(--mono); font-size: .88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+.wrap { max-width: 940px; margin: 0 auto; padding: 0 24px 96px; }
+header.top {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 32px;
+  padding: 28px 0 20px;
+}
+header.top .row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+header.top h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+header.top p { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
+.back { font-size: 13px; }
+.toc {
+  display: flex; flex-wrap: wrap; gap: 8px 10px;
+  margin: 18px 0 0; padding: 0; list-style: none;
+}
+.toc a {
+  font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--line);
+  border-radius: 999px; color: var(--muted);
+}
+.toc a:hover { color: var(--text); border-color: var(--accent); text-decoration: none; }
+section { margin: 0 0 46px; scroll-margin-top: 24px; }
+section > h2 {
+  font-size: 18px; font-weight: 600; margin: 0 0 6px;
+  display: flex; align-items: center; gap: 10px;
+}
+section > h2 .num {
+  font-family: var(--mono); font-size: 11px; color: var(--accent);
+  border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px;
+}
+section > .lede { color: var(--muted); font-size: 13.5px; margin: 0 0 18px; }
+h3 { font-size: 14.5px; font-weight: 600; margin: 26px 0 8px; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 22px; }
+li { margin: 5px 0; }
+figure {
+  margin: 20px 0; padding: 18px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 12px;
+}
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { margin-top: 12px; color: var(--faint); font-size: 12px; line-height: 1.6; }
+table {
+  width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  overflow: hidden;
+}
+th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--code-bg); }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { font-family: var(--mono); font-size: 12px; }
+.callout {
+  margin: 18px 0; padding: 12px 16px; border-left: 3px solid var(--accent);
+  background: var(--panel); border-radius: 0 8px 8px 0; font-size: 13.5px;
+}
+.callout strong { color: var(--accent); }
+.formula {
+  font-family: var(--mono); font-size: 12.5px; background: var(--code-bg);
+  border: 1px solid var(--line-soft); border-radius: 8px;
+  padding: 12px 14px; margin: 14px 0; overflow-x: auto;
+}
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.card h4 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; }
+.card p { margin: 0; color: var(--muted); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11px; font-family: var(--mono); padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+.tag.now { border-color: var(--teal); color: var(--teal); }
+.tag.plan { border-color: var(--accent); color: var(--accent); }
+footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint); font-size: 12px; }
+.theme-btn {
+  font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 6px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer;
+}
+.d-node { fill: var(--node-bg); stroke: var(--node-border); stroke-width: 1; }
+.d-title { font-size: 13px; font-weight: 600; fill: var(--text); }
+.d-sub { font-size: 11px; fill: var(--muted); }
+.d-label { font-size: 11.5px; fill: var(--faint); }
+.d-arrow { stroke: var(--muted); stroke-width: 1.2; fill: none; }
+.d-emph { fill: none; stroke: var(--accent); stroke-width: 1.4; }
+@media (max-width: 760px) {
+  .grid2 { grid-template-columns: 1fr; }
+  body { font-size: 14.5px; }
+  .wrap { padding: 0 16px 80px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="row">
+      <div>
+        <h1>算法说明</h1>
+        <p>EasyRVC 每个功能背后的算法、参数含义与取舍，以及与公开 SOTA 的对比。</p>
+      </div>
+      <div>
+        <button class="theme-btn" id="themeBtn" type="button">切换主题</button>
+        <a class="back" href="/">返回 EasyRVC</a>
+      </div>
+    </div>
+    <ul class="toc">
+      <li><a href="#convert">音色转换</a></li>
+      <li><a href="#realtime">实时流式</a></li>
+      <li><a href="#separate">人声分离</a></li>
+      <li><a href="#songs">取歌</a></li>
+      <li><a href="#tts">TTS</a></li>
+      <li><a href="#segment">分段与拼接</a></li>
+      <li><a href="#training">训练（规划）</a></li>
+    </ul>
+  </header>
+
+  <section id="convert">
+    <h2><span class="num">01</span>音色转换：RVC 三段式</h2>
+    <p class="lede">目标是把“说了什么、怎么说”保留下来，只替换“是谁在说”。RVC 把这件事拆成三个可独立替换的组件：内容编码、音高条件、声码器重建。</p>
+
+    <figure>
+      <svg viewBox="0 0 760 190" role="img" aria-label="RVC 转换管线">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <rect class="d-node" x="14" y="56" width="108" height="52" rx="8"/>
+        <text class="d-title" x="68" y="78" text-anchor="middle">输入语音</text>
+        <text class="d-sub" x="68" y="94" text-anchor="middle">重采样 16 kHz</text>
+
+        <rect class="d-node" x="150" y="20" width="128" height="52" rx="8"/>
+        <text class="d-title" x="214" y="42" text-anchor="middle">ContentVec</text>
+        <text class="d-sub" x="214" y="58" text-anchor="middle">768 维 · 50 fps</text>
+
+        <rect class="d-node" x="150" y="96" width="128" height="52" rx="8"/>
+        <text class="d-title" x="214" y="118" text-anchor="middle">F0 估计</text>
+        <text class="d-sub" x="214" y="134" text-anchor="middle">RMVPE · FCPE 候选</text>
+
+        <rect class="d-node" x="308" y="56" width="132" height="52" rx="8"/>
+        <text class="d-title" x="374" y="78" text-anchor="middle">音色检索</text>
+        <text class="d-sub" x="374" y="94" text-anchor="middle">FAISS · index_rate</text>
+
+        <rect class="d-node" x="470" y="56" width="128" height="52" rx="8"/>
+        <text class="d-title" x="534" y="78" text-anchor="middle">NSF-HiFiGAN</text>
+        <text class="d-sub" x="534" y="94" text-anchor="middle">谐波激励声码器</text>
+
+        <rect class="d-node" x="628" y="56" width="112" height="52" rx="8"/>
+        <text class="d-title" x="684" y="78" text-anchor="middle">输出波形</text>
+        <text class="d-sub" x="684" y="94" text-anchor="middle">32 / 40 / 48 kHz</text>
+
+        <path class="d-arrow" d="M122 82 H146" marker-end="url(#a1)"/>
+        <path class="d-arrow" d="M278 46 C296 46 292 70 306 74" marker-end="url(#a1)"/>
+        <path class="d-arrow" d="M278 122 C296 122 292 96 306 92" marker-end="url(#a1)"/>
+        <path class="d-arrow" d="M440 82 H466" marker-end="url(#a1)"/>
+        <path class="d-arrow" d="M598 82 H624" marker-end="url(#a1)"/>
+        <text class="d-label" x="214" y="172" text-anchor="middle">内容：与说话人无关</text>
+        <text class="d-label" x="534" y="172" text-anchor="middle">音色：来自 .pth + .index</text>
+      </svg>
+      <figcaption>内容与音色在特征层解耦：ContentVec 提供“说什么”，F0 提供“怎么说”，检索与声码器决定“像谁”。</figcaption>
+    </figure>
+
+    <h3>各步骤在做什么</h3>
+    <ol>
+      <li><strong>前处理</strong>：解码到 16 kHz 单声道，5 阶 Butterworth 高通 48 Hz 去掉直流与低频隆隆声。</li>
+      <li><strong>内容编码</strong>：ContentVec（HuBERT 的软标签蒸馏版）输出 768 维、每秒 50 帧的帧级特征；它被训练成只保留音素信息，因此换音色不会改字。</li>
+      <li><strong>音高</strong>：RMVPE 用 U-Net + GRU 预测基频，精度高但要 90 M 参数；FCPE 只有 10.6 M，实时因子 0.0062，约为 RMVPE 的 5.3 倍快，精度接近。音高被量化到 1–255 的 mel 刻度，同时保留连续 f0 供声码器使用。FCPE 目前是候选后端：其权重与 <code>torchfcpe</code> 依赖尚未随项目分发，接入后可在同一 <code>F0Backend</code> 接口下切换。</li>
+      <li><strong>音色检索</strong>：把训练集的 ContentVec 特征建 FAISS 索引；推理时检索近邻并按 <code>index_rate</code> 融合，能显著减少音色漂移，代价是 CPU 检索开销。</li>
+      <li><strong>声码器</strong>：NSF-HiFiGAN 用 f0 生成谐波激励，再上采样成波形；<code>protect</code> 决定清音/气声段保留多少源 f0，防止耳语被过度“换声”。</li>
+    </ol>
+
+    <h3>与公开 SOTA 的取舍</h3>
+    <table>
+      <thead><tr><th>方案</th><th class="num">延迟</th><th class="num">SECS↑</th><th class="num">CER↓</th><th>是否需要训练</th><th>本项目</th></tr></thead>
+      <tbody>
+        <tr><td>RVC v2（本项目）</td><td class="num">离线 / 300–700 ms 流式</td><td class="num">0.726</td><td class="num">28.5</td><td>每个音色训练一次</td><td><span class="tag now">当前</span></td></tr>
+        <tr><td>Seed-VC（25 M 实时版）</td><td class="num">≈300 ms</td><td class="num">0.741</td><td class="num">19.7</td><td>零样本，给参考音频即可</td><td><span class="tag plan">候选引擎</span></td></tr>
+        <tr><td>StreamVC（Google）</td><td class="num">70.8 ms</td><td class="num">≈SOTA</td><td class="num">—</td><td>需按目标说话人重训因果模型</td><td><span class="tag">仅参考</span></td></tr>
+      </tbody>
+    </table>
+    <p>数字来自 Seed-VC 官方评测（M4Singer 歌唱集，RVCv2 f0 48k）与 StreamVC 论文。结论很直接：<strong>Seed-VC 在相似度与可懂度上更好，RVC 在 f0 相关性上略高且已有模型资产</strong>；StreamVC 的 70 ms 需要重训整套因果模型，不在本项目范围内。因此项目以 RVC 为主引擎，并把推理入口抽象成 <code>ChunkConverter</code>，后续可以平行接入 Seed-VC。</p>
+  </section>
+
+  <section id="realtime">
+    <h2><span class="num">02</span>实时变声：窗口化 + SOLA</h2>
+    <p class="lede">RVC 不是流式模型。想让它实时，唯一稳妥的办法是“喂大上下文、只取中段、在接缝处做相位对齐的叠加”。</p>
+
+    <figure>
+      <svg viewBox="0 0 760 210" role="img" aria-label="流式窗口与 SOLA 拼接">
+        <defs>
+          <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <text class="d-label" x="14" y="26">第 N 块推理窗口</text>
+        <rect class="d-node" x="14" y="36" width="240" height="34" rx="6"/>
+        <text class="d-sub" x="134" y="58" text-anchor="middle">左上下文 1000 ms（算完丢弃）</text>
+        <rect class="d-emph" x="254" y="36" width="120" height="34" rx="6"/>
+        <text class="d-title" x="314" y="58" text-anchor="middle">输出 256 ms</text>
+        <rect class="d-node" x="374" y="36" width="76" height="34" rx="6"/>
+        <text class="d-sub" x="412" y="58" text-anchor="middle">look-ahead 64</text>
+
+        <text class="d-label" x="14" y="106">第 N+1 块</text>
+        <rect class="d-node" x="254" y="116" width="240" height="34" rx="6"/>
+        <text class="d-sub" x="374" y="138" text-anchor="middle">左上下文覆盖上一块的输出</text>
+        <rect class="d-emph" x="494" y="116" width="120" height="34" rx="6"/>
+        <text class="d-title" x="554" y="138" text-anchor="middle">输出 256 ms</text>
+        <path class="d-arrow" d="M374 70 V112" marker-end="url(#a2)"/>
+        <text class="d-label" x="384" y="96">步进 = 256 ms</text>
+
+        <path class="d-arrow" d="M14 176 H120" marker-end="url(#a2)"/>
+        <text class="d-label" x="128" y="180">SOLA：在 ±10 ms 内做归一化互相关，找相位最匹配的拼点</text>
+        <path class="d-arrow" d="M440 176 H540" marker-end="url(#a2)"/>
+        <text class="d-label" x="548" y="180">等功率交叉淡化 32 ms</text>
+      </svg>
+      <figcaption>窗口在绝对时间轴上切分，每块净推进固定为 chunk，因此延迟不会随块数累积。</figcaption>
+    </figure>
+
+    <h3>四条硬约束</h3>
+    <ul>
+      <li><strong>上下文不能省</strong>：解码器内部要保留约 24 个特征帧（240 ms）的 lead-in，冷启动的块边界必出“电音”。生产实现（Applio / RVC-WebUI rtrvc）用 250 ms 块配 2.5 s 上下文。</li>
+      <li><strong>不能反射补齐</strong>：离线管线的 <code>x_pad=1 s</code> 会把 256 ms 的块镜像成 2.2 s 假音频，F0 与内容特征全错。流式入口只保留 0.1 s 的真实边距。</li>
+      <li><strong>不能逐块归一化</strong>：每块各自拉满会让音量泵动；改用固定增益 + <code>tanh</code> 软限幅。</li>
+      <li><strong>队列必须有界</strong>：推理慢于实时时，堆积队列只会让延迟无限上涨；现在是“丢最旧”，延迟恒定。</li>
+    </ul>
+
+    <div class="formula">端到端延迟 ≈ chunk + look-ahead + 推理耗时 + 队列深度 × chunk</div>
+
+    <table>
+      <thead><tr><th>档位</th><th class="num">chunk</th><th class="num">上下文</th><th class="num">look-ahead</th><th>典型延迟</th><th>适用</th></tr></thead>
+      <tbody>
+        <tr><td>低延迟</td><td class="num">200 ms</td><td class="num">600 ms</td><td class="num">48 ms</td><td>≈350–450 ms</td><td>独显、安静环境</td></tr>
+        <tr><td>均衡（默认）</td><td class="num">256 ms</td><td class="num">1000 ms</td><td class="num">64 ms</td><td>≈420–520 ms</td><td>大多数场景</td></tr>
+        <tr><td>稳定</td><td class="num">384 ms</td><td class="num">1600 ms</td><td class="num">80 ms</td><td>≈550–700 ms</td><td>核显 / 弱卡</td></tr>
+      </tbody>
+    </table>
+
+    <div class="callout">
+      <strong>旧实现为什么是噪音：</strong>0.4 s 的块被 <code>x_pad=1 s</code> 反射补成 2.4 s 假音频；管线裁掉 1 s 后代码又按 120 ms 跳一次，每块错位并补零；上下文只有 120 ms，低于解码器要求。三者叠加听起来就是持续的电流声。现在的实现逐条消除了它们，并补上静音门；HuBERT 特征缓存属于下一阶段优化。
+    </div>
+  </section>
+
+  <section id="separate">
+    <h2><span class="num">03</span>人声分离：从 Demucs 到 RoFormer</h2>
+    <p class="lede">分离的质量用 SDR 衡量。这个领域在 2024 年被 Band-Split RoFormer 系列整体抬高了一档。</p>
+
+    <figure>
+      <svg viewBox="0 0 760 150" role="img" aria-label="分离流程">
+        <defs>
+          <marker id="a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <rect class="d-node" x="14" y="46" width="118" height="52" rx="8"/>
+        <text class="d-title" x="73" y="68" text-anchor="middle">混合音频</text>
+        <text class="d-sub" x="73" y="84" text-anchor="middle">44.1 kHz 立体声</text>
+        <rect class="d-node" x="162" y="46" width="130" height="52" rx="8"/>
+        <text class="d-title" x="227" y="68" text-anchor="middle">编码 / STFT</text>
+        <text class="d-sub" x="227" y="84" text-anchor="middle">分块 + 重叠</text>
+        <rect class="d-node" x="322" y="46" width="150" height="52" rx="8"/>
+        <text class="d-title" x="397" y="68" text-anchor="middle">分离网络</text>
+        <text class="d-sub" x="397" y="84" text-anchor="middle">U-Net / RoFormer</text>
+        <rect class="d-node" x="502" y="10" width="120" height="46" rx="8"/>
+        <text class="d-title" x="562" y="30" text-anchor="middle">人声</text>
+        <text class="d-sub" x="562" y="46" text-anchor="middle">vocals</text>
+        <rect class="d-node" x="502" y="88" width="120" height="46" rx="8"/>
+        <text class="d-title" x="562" y="108" text-anchor="middle">伴奏</text>
+        <text class="d-sub" x="562" y="124" text-anchor="middle">伴奏 = 混音 − 人声</text>
+        <rect class="d-node" x="646" y="46" width="100" height="52" rx="8"/>
+        <text class="d-title" x="696" y="68" text-anchor="middle">混音</text>
+        <text class="d-sub" x="696" y="84" text-anchor="middle">32 / 40 kHz</text>
+        <path class="d-arrow" d="M132 72 H158" marker-end="url(#a3)"/>
+        <path class="d-arrow" d="M292 72 H318" marker-end="url(#a3)"/>
+        <path class="d-arrow" d="M472 66 C486 66 484 40 498 36" marker-end="url(#a3)"/>
+        <path class="d-arrow" d="M472 80 C486 80 484 106 498 110" marker-end="url(#a3)"/>
+        <path class="d-arrow" d="M622 34 C636 34 638 60 644 66" marker-end="url(#a3)"/>
+        <path class="d-arrow" d="M622 110 C636 110 638 86 644 80" marker-end="url(#a3)"/>
+      </svg>
+      <figcaption>Demucs 在波形域做编码–解码；RoFormer 在频域按频带切分后做自注意力，两者都输出人声与伴奏，再与干声相加合并。</figcaption>
+    </figure>
+
+    <table>
+      <thead><tr><th>模型</th><th class="num">人声 SDR（MUSDB）</th><th class="num">人声 SDR（Multisong）</th><th>特点</th></tr></thead>
+      <tbody>
+        <tr><td>HT-Demucs（当前默认）</td><td class="num">9.20</td><td class="num">8.18</td><td>波形域 U-Net + BiLSTM，显存与时间友好</td></tr>
+        <tr><td>HT-Demucs FT</td><td class="num">9.37</td><td class="num">8.33</td><td>微调版，慢约 4 倍</td></tr>
+        <tr><td>Mel-Band RoFormer</td><td class="num">—</td><td class="num">10.98</td><td>频带自注意力，中高显存</td></tr>
+        <tr><td>BS-RoFormer</td><td class="num">12.72</td><td class="num">11.89</td><td>当前最强的单人声模型，慢且吃显存</td></tr>
+        <tr><td>Ensemble（BS + Mel + SCNet XL）</td><td class="num">—</td><td class="num">11.93</td><td>MVSEP 的线上组合，离线批处理</td></tr>
+      </tbody>
+    </table>
+    <p><strong>取舍：</strong>BS-RoFormer 比 HT-Demucs 高约 3.5 dB 人声 SDR，但单曲耗时是数倍，且权重与推理栈都换了一套。项目当前默认 htdemucs（交互式转换够用），保留 <code>SeparationBackend</code> 抽象：后续可新增 RoFormer 后端并在设置里按“质量 / 速度”选择，而不改调用方。</p>
+  </section>
+
+  <section id="songs">
+    <h2><span class="num">04</span>取歌：适配器 + 只读凭据探测</h2>
+    <p class="lede">取歌的复杂度不在算法，而在“每个平台都不一样”。因此把差异关进适配器，把凭据状态变成可测的显式对象。</p>
+    <ul>
+      <li><strong>Source 适配器</strong>：每个音源实现 <code>search</code> / <code>resolve</code> 两步，返回统一的曲目结构（标题、艺人、时长、封面、直链）。新平台只需要加一个类并注册。</li>
+      <li><strong>凭据层</strong>：WebUI 保存的 Cookie 优先于环境变量，落盘为 <code>data/song_credentials.json</code>；预览值做掩码，避免日志泄露。</li>
+      <li><strong>探测</strong>：<code>probe</code> 只发一个只读请求，返回 <code>vip / login / anonymous / error</code> 四档，不落盘。这样“能不能取到无损 / VIP”在点“测试”时就有答案，而不是等下歌失败。</li>
+      <li><strong>抽取</strong>：统一走 <code>app/tools.py</code> 解析到的 ffmpeg，转 16 kHz 单声道供 RVC；可选保留原始码率。</li>
+    </ul>
+  </section>
+
+  <section id="tts">
+    <h2><span class="num">05</span>TTS：两段式“先说话，再换声”</h2>
+    <p class="lede">项目不训练 TTS 声学模型，而是把通用 TTS 当作“内容源”，再用 RVC 把音色换掉，因此新增音色只需要一个 .pth。</p>
+    <ul>
+      <li><strong>基础语音</strong>：Edge TTS（在线，音色与韵律好）或 Windows SAPI（完全离线，质量一般）。输出 16 kHz 左右的语音。</li>
+      <li><strong>换声</strong>：与普通转换共用同一条 RVC 管线；音高按模型推荐值平移，避免男声转女声时音区不匹配。</li>
+      <li><strong>拼接</strong>：长文本按标点切句，逐句合成再合并，避免单次请求过长导致断流。</li>
+    </ul>
+    <p>这条链路的上限由 RVC 决定：TTS 负责“读对”，RVC 负责“像谁”。</p>
+  </section>
+
+  <section id="segment">
+    <h2><span class="num">06</span>分段与拼接</h2>
+    <p class="lede">长音频直接整段推理会吃满显存。分段的关键不是“切”，而是“切在哪”。</p>
+    <ul>
+      <li><strong>切点选择</strong>：在候选窗口内找波形包络的局部能量最小点（对应字间停顿），而不是等间隔硬切。</li>
+      <li><strong>段间衔接</strong>：每段两端各留 ~30 ms 余量，输出时做等功率交叉淡化，消除接缝的“咔哒”。</li>
+      <li><strong>两种输出</strong>：<code>merge</code> 只给整首；<code>separate</code> 额外保留每段文件，便于定位问题段。</li>
+      <li><strong>显存</strong>：分段长度 30 / 60 / 90 / 120 s 可配；60 s 是 8 GB 卡的稳妥值。</li>
+    </ul>
+  </section>
+
+  <section id="training">
+    <h2><span class="num">07</span>训练音色模型<span class="tag plan">规划中</span></h2>
+    <p class="lede">目标是在 WebUI 内完成“素材 → 可用的 .pth + .index”，不要求用户会用命令行。下面是已经定下的架构，接口预留、实现待排期。</p>
+
+    <figure>
+      <svg viewBox="0 0 760 130" role="img" aria-label="训练流程规划">
+        <defs>
+          <marker id="a4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <rect class="d-node" x="14" y="40" width="118" height="50" rx="8"/>
+        <text class="d-title" x="73" y="61" text-anchor="middle">素材导入</text>
+        <text class="d-sub" x="73" y="77" text-anchor="middle">10–30 分钟</text>
+        <rect class="d-node" x="156" y="40" width="128" height="50" rx="8"/>
+        <text class="d-title" x="220" y="61" text-anchor="middle">清洗切分</text>
+        <text class="d-sub" x="220" y="77" text-anchor="middle">VAD · 响度归一</text>
+        <rect class="d-node" x="308" y="40" width="124" height="50" rx="8"/>
+        <text class="d-title" x="370" y="61" text-anchor="middle">特征提取</text>
+        <text class="d-sub" x="370" y="77" text-anchor="middle">ContentVec · f0</text>
+        <rect class="d-node" x="456" y="40" width="118" height="50" rx="8"/>
+        <text class="d-title" x="515" y="61" text-anchor="middle">训练</text>
+        <text class="d-sub" x="515" y="77" text-anchor="middle">底模 + 30–50 epoch</text>
+        <rect class="d-node" x="598" y="40" width="148" height="50" rx="8"/>
+        <text class="d-title" x="672" y="61" text-anchor="middle">导出 .pth / .index</text>
+        <text class="d-sub" x="672" y="77" text-anchor="middle">自动写入 models/</text>
+        <path class="d-arrow" d="M132 65 H152" marker-end="url(#a4)"/>
+        <path class="d-arrow" d="M284 65 H304" marker-end="url(#a4)"/>
+        <path class="d-arrow" d="M432 65 H452" marker-end="url(#a4)"/>
+        <path class="d-arrow" d="M574 65 H594" marker-end="url(#a4)"/>
+      </svg>
+      <figcaption>训练与推理共用同一套特征定义，导出后无需改代码即可被转换、实时、TTS 三条链路加载。</figcaption>
+    </figure>
+
+    <div class="grid2">
+      <div class="card">
+        <h4>接口抽象</h4>
+        <p><code>TrainingBackend</code> 四个方法：<code>prepare</code> / <code>train</code> / <code>export</code> / <code>evaluate</code>。默认实现基于 RVC 官方训练脚本，后续可替换为 Applio 或自研。</p>
+      </div>
+      <div class="card">
+        <h4>资源与调度</h4>
+        <p>训练独占 GPU，复用现有 <code>TaskRunner</code> 队列与取消机制；显存不足时按 batch / 片段长度自动降档，并在 UI 上给出预估时间。</p>
+      </div>
+      <div class="card">
+        <h4>质量门禁</h4>
+        <p>导出前跑三项客观指标：SECS（相似度）、CER（可懂度）、F0CORR（音高），低于阈值就提示“素材不足”，而不是让用户拿到一个坏模型。</p>
+      </div>
+      <div class="card">
+        <h4>合规</h4>
+        <p>训练页要求勾选“拥有声音使用权”，并在模型元数据里记录素材来源与授权声明，与 README 的模型授权章节保持一致。</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="callout">
+    <strong>关于数字：</strong>SDR 取自 MUSDB18-HQ / Multisong 公开评测与 MVSEP 的模型页；SECS / CER / F0CORR 取自 Seed-VC 官方 EVAL.md。不同数据集、不同切分口径的数字不能直接横比，这里的用途是判断量级与取舍方向。
+  </aside>
+
+  <footer>
+    EasyRVC · 算法说明 · <a href="/">返回主界面</a>
+  </footer>
+</div>
+<script>
+(function () {
+  var root = document.documentElement;
+  try {
+    var saved = localStorage.getItem("easyrvc.theme");
+    if (saved) root.dataset.theme = saved === "dark" ? "dark" : "light";
+  } catch (e) { /* ignore */ }
+  var button = document.getElementById("themeBtn");
+  button.addEventListener("click", function () {
+    var next = root.dataset.theme === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    try { localStorage.setItem("easyrvc.theme", next); } catch (e) { /* ignore */ }
+  });
+})();
+</script>
+</body>
+</html>

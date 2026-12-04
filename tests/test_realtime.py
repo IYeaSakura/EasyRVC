@@ -1,0 +1,87 @@
+"""Pure unit tests for the streaming voice changer (no GPU / microphone)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from app.realtime import RealtimeConfig, RealtimeError, PRESETS
+from app.realtime.dsp import (
+    HistoryBuffer,
+    SampleQueue,
+    SolaJoiner,
+    WindowPlanner,
+    equal_power_fade,
+)
+
+
+def config(**changes):
+    payload = {
+        "input_device": 1,
+        "output_device": 2,
+        "preset": "balanced",
+        **changes,
+    }
+    return RealtimeConfig.from_payload(payload)
+
+
+class TestConfig:
+    def test_presets_set_chunk_context_and_lookahead(self):
+        for name, values in PRESETS.items():
+            cfg = config(preset=name)
+            assert cfg.chunk_ms == values["chunk_ms"]
+            assert cfg.context_ms == values["context_ms"]
+            assert cfg.lookahead_ms == values["lookahead_ms"]
+
+    def test_unknown_preset_falls_back(self):
+        assert config(preset="turbo").preset == "balanced"
+
+    def test_devices_are_required(self):
+        with pytest.raises(RealtimeError):
+            RealtimeConfig.from_payload({"input_device": -1, "output_device": 2})
+
+    def test_unsupported_f0_backend_is_rejected(self):
+        with pytest.raises(RealtimeError):
+            config(f0_method="fcpe")
+
+
+class TestDsp:
+    def test_history_wraps_and_tracks_absolute_position(self):
+        buffer = HistoryBuffer(10)
+        buffer.write(np.arange(8, dtype=np.float32))
+        buffer.write(np.arange(8, 16, dtype=np.float32))
+        assert buffer.written == 16
+        assert buffer.read(16, 4).tolist() == [12, 13, 14, 15]
+        assert buffer.read(10, 4).tolist() == [6, 7, 8, 9]
+        assert buffer.read(2, 4).tolist() == [0, 0, 0, 0]
+
+    def test_queue_drops_oldest_and_fills_underrun(self):
+        queue = SampleQueue(2)
+        queue.push(np.ones(3, dtype=np.float32))
+        queue.push(np.full(3, 2.0, dtype=np.float32))
+        queue.push(np.full(3, 3.0, dtype=np.float32))
+        assert queue.dropped == 1
+        assert queue.depth == 2
+        assert queue.pop(3).tolist() == [2, 2, 2]
+        assert queue.pop(5).tolist() == [3, 3, 3, 0, 0]
+
+    def test_equal_power_fade_sums_to_one(self):
+        fade_in, fade_out = equal_power_fade(64)
+        assert np.allclose(fade_in + fade_out, 1.0, atol=1e-6)
+
+    def test_sola_joiner_emits_fixed_length(self):
+        joiner = SolaJoiner(48000, 32, 10)
+        fade, search = joiner.fade, joiner.search
+        windows = [np.random.randn(256 * 48 + fade + search).astype(np.float32) for _ in range(4)]
+        lengths = [len(joiner.join(window, 256 * 48)) for window in windows]
+        assert lengths == [256 * 48] * 4
+        assert joiner.last_offset >= 0
+
+    def test_planner_reads_context_plus_lookahead(self):
+        cfg = config()
+        planner = WindowPlanner(cfg, 48000)
+        history = HistoryBuffer(planner.history_capacity)
+        history.write(np.arange(planner.chunk + planner.lookahead, dtype=np.float32))
+        window = planner.window(history, planner.chunk)
+        assert window.size == planner.window_samples
+        assert window[-1] == pytest.approx(planner.chunk + planner.lookahead - 1)

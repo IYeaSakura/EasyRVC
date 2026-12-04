@@ -14,7 +14,7 @@ import {
 import { bindLevel } from "./features/level.js";
 import { bindModelImport } from "./features/models.js";
 import { bindNodeMode, bindRelay, loadRelay } from "./features/relay.js";
-import { bindRealtime } from "./features/realtime.js";
+import { bindRealtime, loadRealtimeDevices } from "./features/realtime.js";
 import { bindResearch, loadRecentSidebar, loadResearch, refreshStats } from "./features/research.js";
 import { bindSeparation } from "./features/separate.js";
 import { bindSettings, loadRetention, refreshSettings } from "./features/settings.js";
@@ -39,6 +39,7 @@ function registerTabHooks() {
     refreshSettings();
   });
   onTabEnter("tts", loadTtsVoices);
+  onTabEnter("realtime", loadRealtimeDevices);
   onTabEnter("songs", () => {
     loadSongSources();
     loadSongHistory();

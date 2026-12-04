@@ -14,13 +14,14 @@ from ..jobs import JobManager
 from ..relay_node import RelayNode
 from ..realtime import RealtimeManager
 
-APP_VERSION = "1.0.0"
-# TODO(realtime): the voice changer stays hidden until its quality is reworked.
-REALTIME_ENABLED = os.environ.get("EASYRVC_ENABLE_REALTIME", "0").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
+APP_VERSION = "1.1.0"
+# The streaming path is on by default now; EASYRVC_ENABLE_REALTIME=0 hides it
+# again for deployments without audio hardware.
+REALTIME_ENABLED = os.environ.get("EASYRVC_ENABLE_REALTIME", "1").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
 }
 
 

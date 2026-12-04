@@ -13,7 +13,7 @@
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
   <script>try{document.documentElement.dataset.level=localStorage.getItem("easyrvc.uiLevel")==="expert"?"expert":"basic"}catch(e){document.documentElement.dataset.level="basic"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=13" />
+  <link rel="stylesheet" href="/static/styles.css?v=14" />
   <link rel="stylesheet" href="/static/theme.css?v=2" />
 </head>
 <body>
@@ -46,6 +46,7 @@
       <button class="tab" data-tab="separate">人声分离</button>
       <button class="tab" data-tab="songs">取歌</button>
       <button class="tab" data-tab="tts">TTS</button>
+      <button class="tab" data-tab="realtime">实时变声</button>
       <button class="tab" data-tab="research">记录 <span class="tab-count" id="tabCount">0</span></button>
       <button class="tab" data-tab="settings">设置</button>
     </nav>
@@ -359,6 +360,68 @@
 
     <!-- TODO(realtime): 实时变声器暂时从 UI 移除；保留后端代码，后续重做后再接入。 -->
 
+    <!-- ============================ REALTIME ============================ -->
+    <section class="tab-panel" id="tab-realtime">
+      <div class="page-head">
+        <div><h1>实时变声</h1><p>流式分块 · 左上下文 · SOLA 拼接。请戴耳机，避免啸叫。</p></div>
+        <div class="page-head-actions"><span class="status-pill"><i class="status-dot"></i><b id="rtState">IDLE</b></span><button class="ghost-btn" id="rtDocs" type="button">算法说明</button></div>
+      </div>
+      <div class="convert-grid">
+        <div>
+          <section class="panel">
+            <div class="panel-head"><div>设备与算法</div><span class="panel-note" id="rtDeviceState">正在检测…</span></div>
+            <div class="settings-body">
+              <div class="control-grid two">
+                <div class="field"><label class="field-label">麦克风</label><select class="text-input" id="rtInput"></select></div>
+                <div class="field"><label class="field-label">耳返输出</label><select class="text-input" id="rtOutput"></select></div>
+              </div>
+              <div class="control-grid two">
+                <div class="field"><label class="field-label">音色模型</label><select class="text-input" id="rtModel"></select></div>
+                <div class="field"><label class="field-label">延迟档</label><div class="segmented" id="rtPresetSeg"><button type="button" class="seg" data-preset="low">低延迟</button><button type="button" class="seg is-active" data-preset="balanced">均衡</button><button type="button" class="seg" data-preset="stable">稳定</button></div></div>
+              </div>
+              <div class="control-grid two">
+                <div class="field"><label class="field-label">计算设备</label><div class="segmented" id="rtDeviceSeg"><button type="button" class="seg is-active" data-device="gpu">GPU</button><button type="button" class="seg" data-device="cpu">CPU</button></div></div>
+                <div class="field"><label class="field-label">F0 设备</label><div class="segmented" id="rtF0Seg"><button type="button" class="seg is-active" data-f0="cpu">CPU</button><button type="button" class="seg" data-f0="gpu">GPU</button></div></div>
+              </div>
+              <div class="params">
+                <div class="slider-row"><div class="slider-label"><span>音高</span><small>PITCH</small></div><input type="range" id="rtPitch" min="-12" max="12" step="1" value="0" /><output id="rtPitchValue">0</output><span class="unit">st</span></div>
+                <div class="slider-row"><div class="slider-label"><span>索引率</span><small>INDEX</small></div><input type="range" id="rtIndex" min="0" max="1" step="0.05" value="0" /><output id="rtIndexValue">0.00</output></div>
+                <div class="slider-row"><div class="slider-label"><span>保护</span><small>PROTECT</small></div><input type="range" id="rtProtect" min="0" max="0.5" step="0.01" value="0.33" /><output id="rtProtectValue">0.33</output></div>
+                <div class="slider-row"><div class="slider-label"><span>监听增益</span><small>MONITOR</small></div><input type="range" id="rtMonitor" min="0" max="1" step="0.05" value="0.9" /><output id="rtMonitorValue">0.90</output></div>
+              </div>
+            </div>
+          </section>
+          <section class="panel expert-only">
+            <div class="panel-head"><div>流式参数</div><span class="panel-note">档位会覆盖这里的默认值</span></div>
+            <div class="settings-body">
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">分块 ms</label><input class="text-input" type="number" id="rtChunk" min="96" max="600" step="32" value="256" /></div>
+                <div class="field"><label class="field-label">上下文 ms</label><input class="text-input" type="number" id="rtContext" min="160" max="3000" step="100" value="1000" /></div>
+                <div class="field"><label class="field-label">look-ahead ms</label><input class="text-input" type="number" id="rtLookahead" min="0" max="200" step="8" value="64" /></div>
+              </div>
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">交叉淡化 ms</label><input class="text-input" type="number" id="rtCrossfade" min="0" max="80" step="4" value="32" /></div>
+                <div class="field"><label class="field-label">SOLA 搜索 ms</label><input class="text-input" type="number" id="rtSola" min="0" max="40" step="2" value="10" /></div>
+                <div class="field"><label class="field-label">静音门限 dBFS</label><input class="text-input" type="number" id="rtGate" min="-80" max="-20" step="2" value="-50" /></div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div>
+          <section class="panel">
+            <div class="panel-head"><div>实时状态</div><span class="panel-note" id="rtLiveLabel">未启动</span></div>
+            <div class="settings-body">
+              <div class="rt-meter"><span>输入</span><div class="rt-meter-track"><div class="rt-meter-fill" id="rtInLevel"></div></div><small id="rtInDb">—</small></div>
+              <div class="rt-meter"><span>输出</span><div class="rt-meter-track"><div class="rt-meter-fill is-out" id="rtOutLevel"></div></div><small id="rtOutDb">—</small></div>
+              <div class="rt-stats" id="rtStats"></div>
+              <div class="relay-actions"><button class="convert-btn" id="rtStart" type="button"><span class="convert-btn-main">开始变声</span><span class="convert-btn-sub">戴上耳机再点</span></button><button class="ghost-btn" id="rtStop" type="button" disabled>停止</button></div>
+              <p class="muted" id="rtHint">输出到耳返即可试听。要给别人用，需要虚拟声卡（VB-Cable / VoiceMeeter）把耳返设备接成麦克风。</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
     <!-- ============================ RESEARCH ============================ -->
     <section class="tab-panel" id="tab-research">
       <div class="page-head">
@@ -649,7 +712,7 @@
     </section>
   </main>
 
-  <footer class="footer"><span>EasyRVC · by <a href="https://sakurain.net" target="_blank" rel="noreferrer">IYeaSakura</a> · <a href="https://sakurain.net" target="_blank" rel="noreferrer">sakurain.net</a></span><span id="footerGpu">—</span></footer>
+  <footer class="footer"><span>EasyRVC · by <a href="https://sakurain.net" target="_blank" rel="noreferrer">IYeaSakura</a> · <a href="https://sakurain.net" target="_blank" rel="noreferrer">sakurain.net</a> · <a href="/learning.html">算法说明 Learning</a></span><span id="footerGpu">—</span></footer>
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
   <div class="login-screen" id="loginScreen" hidden>
@@ -681,6 +744,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=14"></script>
+  <script type="module" src="/static/js/main.js?v=15"></script>
 </body>
 </html>

@@ -71,8 +71,10 @@ Also:
 - optional login + API keys for public deployments;
 - optional public relay so a home GPU box never opens an inbound port.
 
-> The realtime voice changer was removed from the UI and kept as `TODO(realtime)` code.
-> `/api/realtime/*` returns 501 unless you set `EASYRVC_ENABLE_REALTIME=1`.
+> **Realtime voice conversion is back.** It now uses a windowed streaming pipeline
+> (large left context + only the middle chunk emitted + SOLA seam alignment), not the old
+> “raw 400 ms block through the offline pipeline” path that produced noise. See
+> [Learning](web/learning.html#realtime) for the algorithm and latency model.
 
 ## Two ways to expose it
 
@@ -226,6 +228,19 @@ In public mode this endpoint requires the `admin` scope.
 3. long audio defaults to **60 s segments / merge into one file**;
 4. parameters start from the model's `recommended` values and are remembered per model;
 5. start it, then watch the structured log and preview the result in place.
+
+### Realtime voice conversion
+
+Pick a microphone and an ear-back output, choose a model and a latency preset, then press
+**开始变声**. Wear headphones: the output is live and speaker feedback will howl instantly.
+The streaming path keeps 0.6–1.6 s of past audio as context, emits only a 200–384 ms middle
+chunk, aligns seams with SOLA, and drops stale chunks instead of growing the queue.
+A silence gate keeps room noise out of the model. Status shows input/output level, inference
+time, queue depth, underruns and SOLA offset in real time.
+
+For others to hear the result, route the ear-back device into a virtual microphone
+(VB-Cable / VoiceMeeter). Set `EASYRVC_ENABLE_REALTIME=0` to remove the tab and `404` all
+`/api/realtime/*` endpoints on deployments without audio hardware.
 
 ### Vocal separation
 
@@ -831,6 +846,22 @@ curl -X POST http://127.0.0.1:7860/api/songs/credentials/test \
 # -> {"ok":true,"result":{"ok":true,"level":"vip","message":"...","elapsed_ms":475}}
 ```
 
+### Realtime
+
+```text
+GET  /api/realtime/presets
+GET  /api/realtime/devices
+GET  /api/realtime/status
+GET  /api/realtime/engine
+POST /api/realtime/start
+POST /api/realtime/stop
+```
+
+`POST /api/realtime/start` takes a JSON body (`model_id`, `device`, `f0_device`,
+`input_device`, `output_device`, `preset`, and optional per-window overrides). In public mode
+both write endpoints need `admin`; in node mode they are locked unless called by the agent.
+`GET /api/realtime/devices` reports the actual PortAudio device list and never opens a stream.
+
 ### External tools
 
 ```text
@@ -914,7 +945,7 @@ The relay uses `RELAY_LOG_LEVEL=DEBUG` and writes `RELAY_DATA/relay.log`.
 | `EASYRVC_MODELS` | `./models` | model directory |
 | `EASYRVC_MAX_UPLOAD_MB` | `80` | upload cap |
 | `EASYRVC_MAX_DURATION` | `600` | audio duration cap (s) |
-| `EASYRVC_ENABLE_REALTIME` | `0` | experimental only; UI removed |
+| `EASYRVC_ENABLE_REALTIME` | `1` | `0` hides the realtime tab and returns 404 for `/api/realtime/*` |
 | `EASYRVC_SONG_FETCH` | `1` | `0` disables get-song |
 | `EASYRVC_SONG_SOURCES` | `bilibili,netease,qq,kugou` | enabled sources |
 | `EASYRVC_SONG_DOWNLOAD_MB` | `200` | per-fetch download budget |
@@ -975,7 +1006,8 @@ A filled-in template for a public deployment lives in
 - expose only 443 on the relay, keep 8080 on localhost;
 - pass `X-Forwarded-Proto` from the reverse proxy;
 - rotate keys and revoke old ones;
-- do not use public realtime endpoints to drive remote devices (they are off by default);
+- realtime `start` / `stop` are admin-only and locked in compute-node mode; keep the WebUI on
+  localhost and use a virtual audio cable rather than opening a remote microphone;
 - `data/song_credentials.json` holds login cookies — treat it like a password file;
 - models and generated audio may involve voice/character rights — non-commercial personal use only.
 
@@ -1061,7 +1093,8 @@ app/                 FastAPI backend
     auth_routes.py   login / API keys
     system_routes.py health, system info, debug log
     model_routes.py  model listing and import
-    relay_routes.py  relay node + realtime control
+    relay_routes.py  relay node control
+    realtime_routes.py streaming voice changer endpoints
     convert_routes.py convert / separate / TTS / convert-an-existing-job
     song_routes.py   song search, fetch, history, credentials, probe
     job_routes.py    job lookup, downloads, records, stats, retention
@@ -1087,7 +1120,13 @@ app/                 FastAPI backend
   relay_node.py      relay config + agent subprocess
   tools.py           external tools: discovery / override / probe / install
   engine.py          RVC / separation / segmentation / mixing
-  realtime.py        TODO(realtime) experimental code
+  realtime/          streaming voice changer (OOP layers)
+    config.py        validated immutable knobs + latency presets
+    dsp.py           ring buffer, silence gate, SOLA joiner, resampler, limiter
+    devices.py       PortAudio discovery + duplex stream factory
+    converter.py     reusable model / FAISS adapter for one window
+    session.py       audio callback + inference worker + telemetry
+    manager.py       lifecycle owner used by the HTTP layer
 web/                 WebUI: plain HTML/CSS/JS, no build step, ES modules
   js/main.js         entry: binds features, decides the first screen
   js/nav.js          tab routing and enter hooks
@@ -1095,6 +1134,7 @@ web/                 WebUI: plain HTML/CSS/JS, no build step, ES modules
   js/features/       theme auth system models controls prefs level convert
                      separate songs tts realtime relay research settings
                      credentials assets tools
+learning.html        algorithm notes with diagrams (linked from the footer)
   theme.css          light / dark theme layer
 relay/               public relay and local agent
   server.py          relay wiring (middleware / lifespan)
@@ -1112,6 +1152,17 @@ docs/                screenshots and example env files
 tests/               pytest suite (no GPU needed)
 data/                SQLite, jobs, logs (created at runtime)
 ```
+
+## Roadmap
+
+- **Timbre training** — a `TrainingJob` task runner is reserved for dataset QA, hubert/F0 feature
+  caching, trainer subprocesses, checkpoint export and quality gates (SECS / CER / F0CORR).
+  Nothing is wired into the UI yet; see [Learning](web/learning.html#training) for the design.
+- **Faster F0** — FCPE can replace RMVPE behind the same `F0Backend` interface once its weights are
+  shipped as a downloadable asset.
+- **Alternative engines** — `ChunkConverter` is the seam for plugging in a zero-shot engine such as
+  Seed-VC without changing the session / DSP layer.
+- **Better separation** — a BS-RoFormer backend can be added behind `SeparationBackend`.
 
 ## Models and licensing
 

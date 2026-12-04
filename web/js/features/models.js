@@ -88,7 +88,7 @@ export function updateActiveModelInfo() {
 
 export function populateModelSelects() {
   const ready = state.models.filter((model) => model.ready);
-  for (const selector of ["#ttsModel"]) {
+  for (const selector of ["#ttsModel", "#rtModel"]) {
     const select = $(selector);
     if (!select) continue;
     const current = select.value;

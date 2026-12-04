@@ -1294,3 +1294,34 @@ html[data-level="expert"] .novice-only { display: none !important; }
   .tool-control { grid-template-columns: minmax(0, 1fr) auto; grid-auto-rows: auto; }
   .tool-control .text-input { grid-column: 1 / -1; }
 }
+
+/* --------------------------------------------------------------- 实时变声 */
+.control-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+.rt-meter {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.rt-meter > span { color: var(--muted); font-size: 11px; }
+.rt-meter small { color: var(--faint); font-family: var(--mono); font-size: 10px; text-align: right; }
+.rt-meter-track { height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.rt-meter-fill { height: 100%; width: 0; background: var(--accent); transition: width .12s linear; }
+.rt-meter-fill.is-out { background: var(--green); }
+.rt-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.rt-stats div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; }
+.rt-stats span { color: var(--muted); }
+.rt-stats strong { font-family: var(--mono); font-weight: 500; font-size: 11px; }
+#tab-realtime .convert-btn { flex: 1; }
+@media (max-width: 820px) {
+  .control-grid.three { grid-template-columns: 1fr; }
+  .rt-stats { grid-template-columns: 1fr; }
+}

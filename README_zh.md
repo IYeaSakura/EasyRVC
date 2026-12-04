@@ -69,7 +69,9 @@
 - 公网登录、API 密钥；
 - 公网 Relay + 本地主动轮询，不需要给本地开入站端口。
 
-> 实时变声器已从 UI 移除，代码保留为 `TODO(realtime)` 实验代码。默认 `/api/realtime/*` 返回 501，除非设置 `EASYRVC_ENABLE_REALTIME=1`。
+> **实时变声已回归。** 新实现是窗口化流式管线：喂大上下文、只输出中段、用 SOLA 对齐接缝，
+> 不再是旧版「400 ms 原始块直接塞进离线管线」的噪音路径。算法与延迟模型见
+> [算法说明 Learning](web/learning.html#realtime)。
 
 ## 两种远程方案
 
@@ -226,6 +228,16 @@ license=个人非商业
 3. 长音频默认 **60 秒分段 / 合并为一首**；
 4. 参数默认来自模型的 `recommended`，手动改过会按模型记忆；
 5. 开始转换，完成后在进度区查看日志，在结果区试听/下载。
+
+### 实时变声
+
+选好麦克风与耳返设备、音色模型和延迟档，点 **开始变声** 即可。请戴耳机——这是实时耳返，
+扬声器会立刻啸叫。流式链路会保留 0.6–1.6 秒的过去音频作为上下文，每次只输出 200–384 毫秒的
+中段，用 SOLA 对齐接缝；推理跟不上时丢掉最旧的块，而不是让队列越堆越长。静音门会拦住环境底噪，
+状态区实时显示输入输出电平、推理耗时、队列深度、欠载次数与 SOLA 偏移。
+
+要让别人听到，需要用虚拟声卡（VB-Cable / VoiceMeeter）把耳返设备接成麦克风。
+`EASYRVC_ENABLE_REALTIME=0` 会隐藏标签页并让所有 `/api/realtime/*` 返回 404，适合没有音频硬件的部署。
 
 ### 人声分离
 
@@ -531,7 +543,20 @@ POST /api/auth/keys
 DELETE /api/auth/keys/{id}
 ```
 
-实时变声的 `/api/realtime/*` 默认关闭，见文首说明。
+**实时变声**
+
+```text
+GET  /api/realtime/presets
+GET  /api/realtime/devices
+GET  /api/realtime/status
+GET  /api/realtime/engine
+POST /api/realtime/start
+POST /api/realtime/stop
+```
+
+`POST /api/realtime/start` 的 JSON 体包括 `model_id`、`device`、`f0_device`、`input_device`、
+`output_device`、`preset`，以及可选的窗口参数覆盖。公网模式下两个写接口需要 `admin`；
+节点模式下只有 Agent 令牌能调用。`GET /api/realtime/devices` 只读取设备列表，不会打开音频流。
 
 ---
 
@@ -1173,7 +1198,7 @@ Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`
 | `EASYRVC_MODELS` | `./models` | 模型目录 |
 | `EASYRVC_MAX_UPLOAD_MB` | `80` | 上传上限 |
 | `EASYRVC_MAX_DURATION` | `600` | 音频时长上限 |
-| `EASYRVC_ENABLE_REALTIME` | `0` | 仅实验用；UI 已移除 |
+| `EASYRVC_ENABLE_REALTIME` | `1` | `0` 隐藏实时变声标签页并让 `/api/realtime/*` 返回 404 |
 | `EASYRVC_SONG_FETCH` | `1` | `0` 关闭取歌 |
 | `EASYRVC_SONG_SOURCES` | `bilibili,netease,qq,kugou` | 启用的音源 |
 | `EASYRVC_SONG_DOWNLOAD_MB` | `200` | 单次取歌下载上限（字节预算） |
@@ -1233,7 +1258,8 @@ Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`
 - Relay 只开放 443，8080 只监听本机/内网；
 - 反向代理传 `X-Forwarded-Proto`；
 - 定期轮换密钥；吊销旧 key；
-- 不要用公网 EasyRVC 的实时变声控制远程设备（当前已默认关闭）；
+- 实时变声的 `start` / `stop` 仅 admin 可用，算力节点模式下会被锁；WebUI 保持本机监听，
+  对外传声请用虚拟声卡而不是远程开麦克风；
 - 模型和生成的音频可能涉及角色/声音版权，仅用于合法、非商业的个人创作。
 
 ---
@@ -1317,7 +1343,8 @@ app/                 FastAPI 后端
     auth_routes.py   登录 / 密钥
     system_routes.py 健康检查 / 系统信息 / 调试日志
     model_routes.py  模型列表与导入
-    relay_routes.py  中转节点与实时变声控制
+    relay_routes.py  中转节点控制
+    realtime_routes.py 流式变声接口
     convert_routes.py 转换 / 分离 / TTS / 用结果再转换
     song_routes.py   取歌搜索、取歌、取歌历史、凭据探测
     job_routes.py    任务查询、文件下载、记录统计与保留策略
@@ -1343,7 +1370,13 @@ app/                 FastAPI 后端
   relay_node.py      算力节点 Relay 配置与 Agent 子进程
   tools.py           外部工具：发现 / 覆盖 / 探测 / 自动安装（ffmpeg、yt-dlp）
   engine.py          RVC / 分离 / 分段 / 混音
-  realtime.py        TODO 实时变声实验代码
+  realtime/          流式变声（分层 OOP）
+    config.py        校验后的不可变参数 + 延迟档
+    dsp.py           环形缓冲、静音门、SOLA 拼接、重采样、限幅
+    devices.py       PortAudio 设备发现与双工流工厂
+    converter.py     可复用的模型 / FAISS 单窗口适配器
+    session.py       音频回调 + 推理线程 + 运行指标
+    manager.py       供 HTTP 层使用的生命周期管理
 web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
   js/main.js         入口：绑定各功能并决定首屏
   js/nav.js          标签页路由与进入钩子
@@ -1351,6 +1384,7 @@ web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
   js/features/       theme auth system models controls prefs level convert
                      separate songs tts realtime relay research settings
                      credentials assets tools 登录凭据 / 组件下载 / 外部工具
+learning.html        算法说明页（含图表，页脚有入口）
   theme.css          浅色/深色主题层
 relay/               公网 Relay 与本地 Agent
   server.py          Relay 装配（中间件 / 生命周期）
@@ -1370,6 +1404,15 @@ data/                SQLite、任务、日志（运行时生成）
 ```
 
 ---
+
+## 路线图
+
+- **音色训练**：预留 `TrainingJob` 任务封装，覆盖素材质检、HuBERT/F0 特征缓存、训练子进程、
+  检查点导出与质量门禁（SECS / CER / F0CORR）。目前尚未接入 UI，设计见
+  [算法说明](web/learning.html#training)。
+- **更快的 F0**：FCPE 权重作为可下载资产发布后，可在同一 `F0Backend` 接口下替换 RMVPE。
+- **备选引擎**：`ChunkConverter` 是接入 Seed-VC 等零样本引擎的接缝，不影响会话与 DSP 层。
+- **更好的分离**：`SeparationBackend` 后续可加 BS-RoFormer 后端。
 
 ## 模型与授权
 

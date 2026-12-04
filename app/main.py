@@ -51,6 +51,8 @@ _NODE_LOCK_PATHS = {
     "/api/models/assets/cancel",
     "/api/tools/install",
     "/api/tools/cancel",
+    "/api/realtime/start",
+    "/api/realtime/stop",
     "/api/engine/load",
     "/api/engine/unload",
 }
@@ -65,6 +67,8 @@ def _required_scope(request: Request) -> str:
     if path == "/api/models/import" or path.startswith("/api/models/assets"):
         return "admin"
     if path.startswith("/api/tools") and request.method not in ("GET", "HEAD", "OPTIONS"):
+        return "admin"
+    if path.startswith("/api/realtime") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
     if path.startswith("/api/settings") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"

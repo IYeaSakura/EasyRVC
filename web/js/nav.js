@@ -2,7 +2,15 @@
 
 import { $, $$ } from "./core/dom.js";
 
-export const TABS = ["convert", "separate", "songs", "tts", "research", "settings"];
+export const TABS = [
+  "convert",
+  "separate",
+  "songs",
+  "tts",
+  "realtime",
+  "research",
+  "settings",
+];
 
 const hooks = new Map();
 

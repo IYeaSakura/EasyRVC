@@ -1,0 +1,143 @@
+"""Adapter between the shared RVC engine and one realtime session.
+
+``ChunkConverter`` owns everything that is expensive but reusable: the loaded
+model, the FAISS speaker index and the resamplers. ``RealtimeSession`` only
+asks it for "convert this window".
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from .config import RealtimeConfig, RealtimeError
+
+
+class SpeakerIndex:
+    """Loads a FAISS index exactly once per session.
+
+    The offline pipeline reads the index on every call; for streaming that is
+    tens of milliseconds of CPU jitter per chunk, so the session preloads it
+    and passes the objects back into the pipeline.
+    """
+
+    def __init__(self, path: str) -> None:
+        self.path = str(path or "")
+        self._index: Any = None
+        self._bank: np.ndarray | None = None
+        self._ready = False
+        self._error = ""
+
+    @property
+    def available(self) -> bool:
+        return bool(self.path) and self._ready
+
+    def ensure(self) -> tuple[Any, np.ndarray | None]:
+        if self._ready:
+            return self._index, self._bank
+        self._ready = True
+        if not self.path:
+            return None, None
+        try:
+            import faiss  # type: ignore
+
+            index = faiss.read_index(self.path)
+            self._index = index
+            self._bank = index.reconstruct_n(0, index.ntotal)
+        except Exception as exc:  # pragma: no cover - depends on model files
+            self._error = str(exc)
+            self._index = None
+            self._bank = None
+        return self._index, self._bank
+
+    def status(self) -> dict[str, Any]:
+        return {"path": self.path, "available": self.available, "error": self._error}
+
+
+class ChunkConverter:
+    """Converts one analysis window, in and out at fixed sample rates."""
+
+    def __init__(self, engine, loaded, config: RealtimeConfig) -> None:
+        self.engine = engine
+        self.loaded = loaded
+        self.config = config
+        self.converter = loaded.converter
+        self._index = SpeakerIndex(loaded.index_path)
+        self._f0_method = config.f0_method
+        if self._f0_method == "rmvpe" and not loaded.extra.get("rmvpe", True):
+            self._f0_method = "yin"
+
+    @property
+    def input_sample_rate(self) -> int:
+        return 16000
+
+    @property
+    def model_sample_rate(self) -> int:
+        rate = self.loaded.extra.get("sample_rate") or getattr(
+            self.converter, "tgt_sr", 40000
+        )
+        return int(rate)
+
+    @property
+    def f0_method(self) -> str:
+        return self._f0_method
+
+    def _index_rate(self) -> tuple[float, Any, np.ndarray | None]:
+        if self.config.index_rate <= 0 or not self.loaded.index_path:
+            return 0.0, None, None
+        index, bank = self._index.ensure()
+        if index is None or bank is None:
+            return 0.0, None, None
+        return float(np.clip(self.config.index_rate, 0.0, 1.0)), index, bank
+
+    def warmup(self, frames: int = 16000) -> float:
+        """Run one silent window so the first real chunk is not a stall."""
+        silence = np.zeros(max(1600, int(frames)), dtype=np.float32)
+        self.convert(silence)
+        return 0.0
+
+    def convert(self, audio: np.ndarray) -> np.ndarray:
+        vc = self.converter.vc
+        if vc is None:
+            raise RealtimeError("RVC 网络未初始化")
+        vc.metrics = None
+        vc.progress_callback = None
+        vc.f0_device = "cpu" if self.loaded.f0_device == "cpu" else "cuda:0"
+        index_rate, index, bank = self._index_rate()
+        try:
+            converted = vc.pipeline(
+                model=self.converter.hubert_model,
+                net_g=self.converter.net_g,
+                sid=0,
+                audio=np.asarray(audio, dtype=np.float32),
+                pitch=int(self.config.pitch),
+                f0_method=self._f0_method,
+                file_index=self.loaded.index_path,
+                index_rate=index_rate,
+                pitch_guidance=bool(self.converter.use_f0),
+                volume_envelope=float(self.config.volume_envelope),
+                version=str(self.converter.version),
+                protect=float(self.config.protect),
+                f0_autotune=False,
+                f0_autotune_strength=1.0,
+                proposed_pitch=False,
+                proposed_pitch_threshold=155.0,
+                # Streaming: only the padding the decoder actually needs, and
+                # no per-chunk peak normalisation (that pumps the level).
+                pad_s=float(self.config.pad_s),
+                normalize=False,
+                speaker_index=index,
+                speaker_bank=bank,
+            )
+        except Exception as exc:
+            raise RealtimeError(f"实时推理失败：{exc}") from exc
+        return np.asarray(converted, dtype=np.float32).reshape(-1)
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "model_id": self.loaded.model.id,
+            "model_sample_rate": self.model_sample_rate,
+            "f0_method": self._f0_method,
+            "index": self._index.status(),
+        }

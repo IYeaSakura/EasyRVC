@@ -1,0 +1,155 @@
+"""Realtime voice changer configuration.
+
+Every knob lives here so the session, the converter and the HTTP layer never
+need to know about each other's defaults. ``from_payload`` is the only place
+that validates user input.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+
+class RealtimeError(RuntimeError):
+    """Raised when a realtime session cannot be started or has failed."""
+
+
+#: Latency presets: (chunk, context, look-ahead) milliseconds.
+#:
+#: ``chunk`` dominates the perceived delay; ``context`` never costs latency
+#: because it is past audio that gets converted and thrown away. Canonical
+#: realtime RVC implementations use 250 ms chunks with 2.5 s of context; we
+#: keep context smaller because our decoder only needs ~240 ms of lead-in.
+PRESETS: dict[str, dict[str, int]] = {
+    "low": {"chunk_ms": 200, "context_ms": 600, "lookahead_ms": 48},
+    "balanced": {"chunk_ms": 256, "context_ms": 1000, "lookahead_ms": 64},
+    "stable": {"chunk_ms": 384, "context_ms": 1600, "lookahead_ms": 80},
+}
+
+SAMPLE_RATES = (48000, 44100, 32000)
+# Only backends the shared pipeline can actually run today. FCPE is listed
+# as a future backend in Learning, but needs its own weights / dependency.
+F0_METHODS = ("rmvpe", "yin")
+
+
+def _number(payload: dict[str, Any], key: str, default: float) -> float:
+    raw = payload.get(key, default)
+    if raw is None or raw == "":
+        return float(default)
+    try:
+        return float(raw)
+    except (TypeError, ValueError) as exc:
+        raise RealtimeError(f"{key} 必须是数字") from exc
+
+
+def _integer(payload: dict[str, Any], key: str, default: int) -> int:
+    return int(round(_number(payload, key, default)))
+
+
+@dataclass(frozen=True)
+class RealtimeConfig:
+    """Immutable description of one realtime session."""
+
+    model_id: str = "feiyu"
+    device: str = "gpu"
+    f0_device: str = "cpu"
+    input_device: int = -1
+    output_device: int = -1
+    preset: str = "balanced"
+    chunk_ms: int = 256
+    context_ms: int = 1000
+    lookahead_ms: int = 64
+    crossfade_ms: int = 32
+    sola_search_ms: int = 10
+    sample_rate: int = 48000
+    block_ms: int = 20
+    queue_chunks: int = 2
+    pad_s: float = 0.10
+    gate_db: float = -50.0
+    gate_hang_ms: int = 200
+    monitor_gain: float = 1.0
+    pitch: int = 0
+    index_rate: float = 0.0
+    protect: float = 0.33
+    volume_envelope: float = 1.0
+    f0_method: str = "rmvpe"
+    warmup_chunks: int = 1
+
+    def __post_init__(self) -> None:
+        if self.chunk_ms < 96 or self.chunk_ms > 600:
+            raise RealtimeError("分块时长必须在 96–600 ms 之间")
+        if self.context_ms < 160 or self.context_ms > 3000:
+            raise RealtimeError("左上下文必须在 160–3000 ms 之间")
+        if self.lookahead_ms < 0 or self.lookahead_ms > 200:
+            raise RealtimeError("look-ahead 必须在 0–200 ms 之间")
+        if self.chunk_ms + self.lookahead_ms > self.context_ms + self.chunk_ms:
+            raise RealtimeError("上下文过短")
+        if self.crossfade_ms < 0 or self.crossfade_ms > 80:
+            raise RealtimeError("交叉淡化必须在 0–80 ms 之间")
+        if self.sola_search_ms < 0 or self.sola_search_ms > 40:
+            raise RealtimeError("SOLA 搜索范围必须在 0–40 ms 之间")
+        if self.sample_rate not in SAMPLE_RATES:
+            raise RealtimeError("采样率只支持 48000 / 44100 / 32000")
+        if self.block_ms < 5 or self.block_ms > 40:
+            raise RealtimeError("音频块必须在 5–40 ms 之间")
+        if self.queue_chunks < 1 or self.queue_chunks > 4:
+            raise RealtimeError("输出队列只能是 1–4 块")
+        if self.f0_method not in F0_METHODS:
+            raise RealtimeError("不认识的 F0 算法")
+        if self.input_device < 0 or self.output_device < 0:
+            raise RealtimeError("请选择麦克风输入和耳返输出设备")
+
+    @property
+    def chunk_samples(self) -> int:
+        return int(round(self.sample_rate * self.chunk_ms / 1000))
+
+    @property
+    def block_samples(self) -> int:
+        return max(1, int(round(self.sample_rate * self.block_ms / 1000)))
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> "RealtimeConfig":
+        """Build a validated config from the WebUI / API payload."""
+        preset = str(payload.get("preset") or "balanced").strip().lower()
+        base = PRESETS.get(preset, PRESETS["balanced"])
+        device = str(payload.get("device") or "gpu").strip().lower()
+        if device not in {"gpu", "cpu"}:
+            device = "gpu"
+        f0_device = str(payload.get("f0_device") or "cpu").strip().lower()
+        if f0_device not in {"cpu", "gpu"}:
+            f0_device = "cpu"
+        return cls(
+            model_id=str(payload.get("model_id") or "feiyu").strip(),
+            device=device,
+            f0_device=f0_device,
+            input_device=_integer(payload, "input_device", -1),
+            output_device=_integer(payload, "output_device", -1),
+            preset=preset if preset in PRESETS else "balanced",
+            chunk_ms=_integer(payload, "chunk_ms", base["chunk_ms"]),
+            context_ms=_integer(payload, "context_ms", base["context_ms"]),
+            lookahead_ms=_integer(payload, "lookahead_ms", base["lookahead_ms"]),
+            crossfade_ms=_integer(payload, "crossfade_ms", 32),
+            sola_search_ms=_integer(payload, "sola_search_ms", 10),
+            sample_rate=_integer(payload, "sample_rate", 48000),
+            block_ms=_integer(payload, "block_ms", 20),
+            queue_chunks=_integer(payload, "queue_chunks", 2),
+            pad_s=_number(payload, "pad_s", 0.10),
+            gate_db=_number(payload, "gate_db", -50.0),
+            gate_hang_ms=_integer(payload, "gate_hang_ms", 200),
+            monitor_gain=_number(payload, "monitor_gain", 1.0),
+            pitch=_integer(payload, "pitch", 0),
+            index_rate=_number(payload, "index_rate", 0.0),
+            protect=_number(payload, "protect", 0.33),
+            volume_envelope=_number(payload, "rms_mix", 1.0),
+            f0_method=str(payload.get("f0_method") or "rmvpe"),
+            warmup_chunks=_integer(payload, "warmup_chunks", 1),
+        )
+
+    def with_overrides(self, **changes: Any) -> "RealtimeConfig":
+        data = self.to_dict()
+        data.update(changes)
+        return RealtimeConfig(**data)

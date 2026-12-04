@@ -1,4 +1,4 @@
-"""Relay agent configuration and the (disabled) realtime voice changer."""
+"""Relay agent configuration."""
 
 from __future__ import annotations
 
@@ -6,9 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from .. import realtime
 from ..engine import EngineError
-from .deps import REALTIME_ENABLED, realtime_manager, relay_node
+from .deps import relay_node
 
 router = APIRouter(tags=["relay"])
 
@@ -62,35 +61,3 @@ def test_relay_agent():
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"连接测试失败：{exc}") from exc
-
-
-@router.get("/api/realtime/devices")
-def realtime_devices():
-    if not REALTIME_ENABLED:
-        raise HTTPException(status_code=501, detail="实时变声暂时停用（TODO：质量重做后再开放）")
-    return realtime_manager().devices()
-
-
-@router.get("/api/realtime/status")
-def realtime_status():
-    if not REALTIME_ENABLED:
-        return {"running": False, "available": False, "todo": "实时变声暂未开放"}
-    return {**realtime_manager().status(), "available": True}
-
-
-@router.post("/api/realtime/start")
-def realtime_start(payload: dict[str, Any]):
-    if not REALTIME_ENABLED:
-        raise HTTPException(status_code=501, detail="实时变声暂时停用（TODO：质量重做后再开放）")
-    try:
-        return {"ok": True, "status": realtime_manager().start(payload)}
-    except (realtime.RealtimeError, EngineError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/api/realtime/stop")
-def realtime_stop():
-    if not REALTIME_ENABLED:
-        return {"ok": True, "status": {"running": False, "available": False}}
-    realtime_manager().stop()
-    return {"ok": True, "status": realtime_manager().status()}

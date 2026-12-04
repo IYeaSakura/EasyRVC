@@ -418,6 +418,10 @@ class Pipeline:
         f0_autotune_strength,
         proposed_pitch,
         proposed_pitch_threshold,
+        pad_s=None,
+        normalize=True,
+        speaker_index=None,
+        speaker_bank=None,
     ):
         """
         The main pipeline function for performing voice conversion.
@@ -455,8 +459,14 @@ class Pipeline:
                     "f0_method": str(f0_method),
                 }
             )
-        index = big_npy = None
-        if file_index != "" and os.path.exists(file_index) and index_rate > 0:
+        index = speaker_index
+        big_npy = speaker_bank
+        if (
+            index is None
+            and file_index != ""
+            and os.path.exists(file_index)
+            and index_rate > 0
+        ):
             if faiss is None:
                 print("faiss is not installed; continuing without index retrieval")
             else:
@@ -472,6 +482,12 @@ class Pipeline:
                 except Exception as error:
                     print(f"An error occurred reading the FAISS index: {error}")
                     index = big_npy = None
+        if pad_s is None:
+            t_pad, t_pad_tgt, t_pad2 = self.t_pad, self.t_pad_tgt, self.t_pad2
+        else:
+            t_pad = max(1, int(self.sample_rate * float(pad_s)))
+            t_pad_tgt = max(1, int(self.tgt_sr * float(pad_s)))
+            t_pad2 = t_pad * 2
         audio = signal.filtfilt(bh, ah, audio)
         audio_pad = np.pad(audio, (self.window // 2, self.window // 2), mode="reflect")
         opt_ts = []
@@ -491,7 +507,7 @@ class Pipeline:
         s = 0
         audio_opt = []
         t = None
-        audio_pad = np.pad(audio, (self.t_pad, self.t_pad), mode="reflect")
+        audio_pad = np.pad(audio, (t_pad, t_pad), mode="reflect")
         p_len = audio_pad.shape[0] // self.window
         sid = torch.tensor(sid, device=self.device).unsqueeze(0).long()
         if pitch_guidance:
@@ -523,15 +539,15 @@ class Pipeline:
                         model,
                         net_g,
                         sid,
-                        audio_pad[s : t + self.t_pad2 + self.window],
-                        pitch[:, s // self.window : (t + self.t_pad2) // self.window],
-                        pitchf[:, s // self.window : (t + self.t_pad2) // self.window],
+                        audio_pad[s : t + t_pad2 + self.window],
+                        pitch[:, s // self.window : (t + t_pad2) // self.window],
+                        pitchf[:, s // self.window : (t + t_pad2) // self.window],
                         index,
                         big_npy,
                         index_rate,
                         version,
                         protect,
-                    )[self.t_pad_tgt : -self.t_pad_tgt]
+                    )[t_pad_tgt:-t_pad_tgt]
                 )
             else:
                 audio_opt.append(
@@ -539,7 +555,7 @@ class Pipeline:
                         model,
                         net_g,
                         sid,
-                        audio_pad[s : t + self.t_pad2 + self.window],
+                        audio_pad[s : t + t_pad2 + self.window],
                         None,
                         None,
                         index,
@@ -547,7 +563,7 @@ class Pipeline:
                         index_rate,
                         version,
                         protect,
-                    )[self.t_pad_tgt : -self.t_pad_tgt]
+                    )[t_pad_tgt:-t_pad_tgt]
                 )
             s = t
             self._report_progress(len(audio_opt) / (len(opt_ts) + 1))
@@ -565,7 +581,7 @@ class Pipeline:
                     index_rate,
                     version,
                     protect,
-                )[self.t_pad_tgt : -self.t_pad_tgt]
+                )[t_pad_tgt:-t_pad_tgt]
             )
         else:
             audio_opt.append(
@@ -581,7 +597,7 @@ class Pipeline:
                     index_rate,
                     version,
                     protect,
-                )[self.t_pad_tgt : -self.t_pad_tgt]
+                )[t_pad_tgt:-t_pad_tgt]
             )
         self._report_progress(1.0)
         audio_opt = np.concatenate(audio_opt)
@@ -589,9 +605,10 @@ class Pipeline:
             audio_opt = AudioProcessor.change_rms(
                 audio, self.sample_rate, audio_opt, self.tgt_sr, volume_envelope
             )
-        audio_max = np.abs(audio_opt).max() / 0.99
-        if audio_max > 1:
-            audio_opt /= audio_max
+        if normalize:
+            audio_max = np.abs(audio_opt).max() / 0.99
+            if audio_max > 1:
+                audio_opt /= audio_max
         if pitch_guidance:
             del pitch, pitchf
         del sid
