@@ -16,6 +16,13 @@ MAX_RESULT_BYTES = int(os.environ.get("RELAY_MAX_RESULT_MB", "400")) * 1024 * 10
 # A claimed/running job whose agent stops sending heartbeats (default every
 # 20 s) is requeued after this many seconds.
 AGENT_STALE_SECONDS = float(os.environ.get("RELAY_AGENT_STALE_S", "120"))
+# How long a search request waits for an agent before returning "pending"; the
+# browser then polls /api/songs/search/{id} instead of holding the connection.
+SEARCH_WAIT_SECONDS = float(os.environ.get("RELAY_SEARCH_WAIT_S", "15"))
+# Search answers are throw-away; drop them once the caller has had time to read.
+SEARCH_TTL_SECONDS = float(os.environ.get("RELAY_SEARCH_TTL_S", "1800"))
+# The node enforces its own limit, this is only a guard against absurd clips.
+MAX_CLIP_SECONDS = float(os.environ.get("RELAY_MAX_CLIP_S", "600"))
 PUBLIC_URL = os.environ.get("RELAY_PUBLIC_URL", "http://127.0.0.1:8080").rstrip("/")
 API_KEYS = {
     key.strip()
