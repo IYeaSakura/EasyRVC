@@ -95,6 +95,8 @@ class Source(ABC):
     id: ClassVar[str] = ""
     label: ClassVar[str] = ""
     note: ClassVar[str] = ""
+    #: Key in ``songfetch.credentials`` that unlocks member-only streams.
+    credential: ClassVar[str] = ""
 
     @abstractmethod
     def search(self, query: str, limit: int) -> list[Candidate]:
@@ -112,11 +114,17 @@ class Source(ABC):
         """Fetch the audio stream for *target* into *workdir*."""
 
     def status(self) -> dict[str, Any]:
+        note = self.note
+        if self.credential:
+            from . import credentials
+
+            if credentials.value(self.credential):
+                note = f"{note}；已配置 Cookie" if note else "已配置 Cookie"
         return {
             "id": self.id,
             "label": self.label,
             "enabled": True,
-            "note": self.note,
+            "note": note,
         }
 
 

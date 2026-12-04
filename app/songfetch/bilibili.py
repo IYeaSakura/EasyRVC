@@ -6,7 +6,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..config import BILI_COOKIES
 from .base import (
     Candidate,
     DownloadTarget,
@@ -19,6 +18,7 @@ from .base import (
     strip_tags,
     title_rank_key,
 )
+from . import credentials
 from .http import cookie_jar, get_json
 
 REFERER = "https://www.bilibili.com/"
@@ -88,7 +88,7 @@ class BilibiliSource(Source):
                 page,
                 workdir,
                 referer=REFERER,
-                cookies_path=BILI_COOKIES,
+                cookies_path=credentials.value("bilibili"),
                 on_progress=on_progress,
                 cancel=cancel,
             )
@@ -104,7 +104,7 @@ class BilibiliSource(Source):
 
         ready = ytdlp.available() and media_tools.tool_status()["ready"]
         note = "需要 yt-dlp"
-        if cookie_jar(BILI_COOKIES):
+        if cookie_jar(credentials.value("bilibili")):
             note += "；已配置 Cookie"
         return {"id": self.id, "label": self.label, "enabled": ready, "note": note}
 
@@ -126,7 +126,7 @@ class BilibiliSource(Source):
             errors.append(f"code={data.get('code')} {data.get('message') or ''}".strip())
         raise SourceError(
             "B 站搜索失败：" + ("；".join(errors[:2]) or "接口无响应")
-            + "（412 风控时可配置 EASYRVC_BILI_COOKIES 或代理）"
+            + "（412 风控时可在「取歌 → 音源凭据」填 B 站 Cookie 或配置代理）"
         )
 
     @staticmethod

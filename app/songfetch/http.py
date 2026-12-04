@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 import warnings
 from pathlib import Path
@@ -11,7 +10,7 @@ from typing import Any, Callable
 import requests
 from urllib3.exceptions import InsecureRequestWarning
 
-from ..config import SONG_PROXY
+from . import credentials
 from .base import FetchCancelled, SongError, SourceError
 
 # The unofficial CDNs below ship broken chains often enough that we retry
@@ -26,13 +25,13 @@ Progress = Callable[[int, int], None]
 
 
 def proxies() -> dict[str, str] | None:
-    proxy = (SONG_PROXY or os.environ.get("EASYRVC_SONG_PROXY", "")).strip()
+    proxy = credentials.value("proxy")
     if not proxy:
         return None
     return {"http": proxy, "https": proxy}
 
 
-def headers(referer: str = "") -> dict[str, str]:
+def headers(referer: str = "", cookies: str = "") -> dict[str, str]:
     values = {
         "User-Agent": USER_AGENT,
         "Accept": "application/json, text/plain, */*",
@@ -40,6 +39,8 @@ def headers(referer: str = "") -> dict[str, str]:
     }
     if referer:
         values["Referer"] = referer
+    if cookies and "=" in cookies:
+        values["Cookie"] = cookies
     return values
 
 
@@ -52,6 +53,7 @@ def request(
     tries: int = 2,
     insecure: bool = False,
     session: requests.Session | None = None,
+    cookies: str = "",
 ) -> requests.Response:
     """GET with one retry; SSL failures fall back to an unverified connection.
 
@@ -66,7 +68,7 @@ def request(
             response = caller.get(
                 url,
                 params=params,
-                headers=headers(referer),
+                headers=headers(referer, cookies),
                 timeout=timeout,
                 verify=verify,
                 proxies=proxies(),
@@ -93,6 +95,7 @@ def get_json(
     tries: int = 2,
     insecure: bool = False,
     session: requests.Session | None = None,
+    cookies: str = "",
 ) -> Any:
     response = request(
         url,
@@ -102,6 +105,7 @@ def get_json(
         tries=tries,
         insecure=insecure,
         session=session,
+        cookies=cookies,
     )
     try:
         return response.json()
@@ -118,13 +122,14 @@ def download(
     max_bytes: int = 0,
     on_progress: Progress | None = None,
     cancel: Callable[[], bool] | None = None,
+    cookies: str = "",
 ) -> int:
     """Stream *url* into *target*, enforcing ``max_bytes`` while writing."""
     written = 0
     try:
         with requests.get(
             url,
-            headers=headers(referer),
+            headers=headers(referer, cookies),
             stream=True,
             timeout=timeout,
             proxies=proxies(),
@@ -177,11 +182,29 @@ def parse_netscape_cookies(text: str) -> dict[str, str]:
     return jar
 
 
+def parse_cookie_string(text: str) -> dict[str, str]:
+    """Parse ``k=v; k2=v2`` as copied from the browser devtools."""
+    jar: dict[str, str] = {}
+    for chunk in (text or "").split(";"):
+        name, sep, value = chunk.partition("=")
+        if sep and name.strip():
+            jar[name.strip()] = value.strip()
+    return jar
+
+
 def cookie_jar(path_value: str) -> dict[str, str]:
-    """Cookies from an optional Netscape file, re-read when it changes."""
+    """Cookies from a Netscape file *or* a pasted ``k=v; k2=v2`` string."""
     path_value = (path_value or "").strip()
     if not path_value:
         return {}
+    if "\n" not in path_value and "\t" not in path_value and "=" in path_value:
+        key = "raw:" + path_value
+        cached = _COOKIE_CACHE.get(key)
+        if cached:
+            return cached[1]
+        jar = parse_cookie_string(path_value)
+        _COOKIE_CACHE[key] = ((0, 0), jar)
+        return jar
     path = Path(path_value).expanduser()
     try:
         stat = path.stat()

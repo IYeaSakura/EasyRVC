@@ -8,7 +8,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..config import QQ_COOKIES
 from .base import (
     Candidate,
     DownloadTarget,
@@ -17,6 +16,7 @@ from .base import (
     SourceError,
     title_rank_key,
 )
+from . import credentials
 from .http import cookie_jar, download, get_json
 
 REFERER = "https://y.qq.com/"
@@ -108,7 +108,7 @@ class QQSource(Source):
     def status(self) -> dict[str, Any]:
         from . import media as media_tools
 
-        configured = bool(cookie_jar(QQ_COOKIES))
+        configured = bool(cookie_jar(credentials.value("qq")))
         return {
             "id": self.id,
             "label": self.label,
@@ -147,7 +147,7 @@ class QQSource(Source):
 
     @staticmethod
     def _vkey(mid: str) -> tuple[str, int]:
-        jar = cookie_jar(QQ_COOKIES)
+        jar = cookie_jar(credentials.value("qq"))
         uin = _account_uin(jar)
         guid = str(random.randint(1_000_000_000, 9_999_999_999))
         body = {
@@ -193,14 +193,14 @@ class QQSource(Source):
         if result == NO_RIGHT:
             hint = (
                 "当前账号没有该曲的播放权限"
-                if cookie_jar(QQ_COOKIES)
-                else "该曲需要 VIP 或数字专辑；配置 EASYRVC_QQ_COOKIES（已登录账号）可解锁"
+                if cookie_jar(credentials.value("qq"))
+                else "该曲需要 VIP 或数字专辑；在「取歌 → 音源凭据」填入已登录的 QQ 音乐 Cookie 可解锁"
             )
             return f"QQ 音乐未返回音频直链：{hint}"
-        if not cookie_jar(QQ_COOKIES):
+        if not cookie_jar(credentials.value("qq")):
             return (
                 "QQ 音乐未返回音频直链：匿名播放已被限制，"
-                "配置 EASYRVC_QQ_COOKIES（浏览器导出的 cookies.txt）后再试"
+                "在「取歌 → 音源凭据」填入 QQ 音乐 Cookie（或 cookies.txt 路径）后再试"
             )
         return f"QQ 音乐未返回音频直链（结果码 {result}），请换一首免费歌曲"
 

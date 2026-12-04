@@ -95,6 +95,24 @@ def song_fetch(payload: dict[str, Any]):
     return {"ok": True, "job": jobs().public(job)}
 
 
+@router.get("/api/songs/credentials")
+def song_credentials():
+    """Which platforms have a login cookie saved (values are never echoed)."""
+    return {"ok": True, "fields": songfetch.credentials.summary()}
+
+
+@router.put("/api/songs/credentials")
+def song_credentials_update(payload: dict[str, Any]):
+    """Save cookie / proxy values; an empty string clears that field."""
+    return {"ok": True, "fields": songfetch.credentials.update(payload or {})}
+
+
+@router.delete("/api/songs/credentials")
+def song_credentials_reset():
+    """Drop everything the WebUI saved and fall back to env vars."""
+    return {"ok": True, "fields": songfetch.credentials.reset()}
+
+
 @router.get("/api/songs/history")
 def song_history(limit: int = 12):
     """Recent get-song jobs (kept out of the research console)."""

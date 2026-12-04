@@ -43,6 +43,8 @@ def _required_scope(request: Request) -> str:
         return "admin"
     if path == "/api/models/import":
         return "admin"
+    if path.startswith("/api/songs/credentials"):
+        return "admin"
     if path == "/api/history" and request.method == "DELETE":
         return "admin"
     if path.startswith("/api/auth"):

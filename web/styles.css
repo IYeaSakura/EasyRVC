@@ -1007,11 +1007,40 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .song-source.is-on i { background: var(--teal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 18%, transparent); }
 .song-source.is-off { color: var(--faint); text-decoration: line-through; cursor: not-allowed; opacity: .6; }
 .song-source input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-.song-source-retry {
+.song-source-retry, .song-cred-btn {
   flex: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px;
   background: none; color: var(--muted); font-family: var(--sans); font-size: 10px; cursor: pointer;
 }
-.song-source-retry:hover { border-color: var(--teal); color: var(--teal); }
+.song-source-retry:hover, .song-cred-btn:hover { border-color: var(--teal); color: var(--teal); }
+.song-cred-btn { margin-left: auto; color: var(--teal); }
+
+/* 音源登录凭据（弹窗） */
+.creds-intro code { color: var(--teal); font-family: var(--mono); font-size: 10px; }
+.creds-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+.creds-field { min-width: 0; }
+.creds-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.creds-head label { font-size: 12px; font-weight: 600; color: var(--text); }
+.creds-chip {
+  padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--faint); font-size: 9px; white-space: nowrap;
+}
+.creds-chip.is-on { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+.creds-chip.is-env { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, var(--line)); }
+.creds-clear {
+  margin-left: auto; padding: 0; border: 0; background: none;
+  color: var(--faint); font-family: var(--sans); font-size: 9px; cursor: pointer;
+}
+.creds-clear:hover { color: var(--red); }
+.creds-hint { margin: 6px 0 0; color: var(--faint); font-size: 10px; line-height: 1.65; }
+.creds-actions {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft);
+}
+#songCredsStatus { margin-left: auto; }
+@media (max-width: 760px) {
+  .creds-grid { grid-template-columns: 1fr; }
+  .song-cred-btn { margin-left: 0; }
+}
 
 /* 小号按钮：覆盖 .convert-btn 的 min-width / margin-left:auto / 大内边距 */
 .convert-btn.compact-btn {

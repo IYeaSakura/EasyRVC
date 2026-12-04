@@ -21,6 +21,7 @@ from .base import (
     strip_tags,
     title_rank_key,
 )
+from . import credentials
 from .http import download, get_json
 
 REFERER = "https://www.kugou.com/"
@@ -43,6 +44,7 @@ def song_url(song_hash: str, album_id: str = "") -> str:
 
 class KugouSource(Source):
     id = "kugou"
+    credential = "kugou"
     label = "酷狗"
     note = "部分曲目需要会员"
 
@@ -55,6 +57,7 @@ class KugouSource(Source):
             {"format": "json", "keyword": query, "page": 1, "pagesize": max(1, limit)},
             referer=REFERER,
             insecure=True,
+            cookies=credentials.value("kugou"),
         )
         if int(payload.get("status") or 0) != 1:
             raise SourceError(
@@ -82,7 +85,10 @@ class KugouSource(Source):
             raise SourceError(f"无法从链接识别酷狗歌曲 hash：{target.url}")
         payload = self._stream(song_hash)
         if int(payload.get("status") or 0) != 1:
-            raise SourceError("酷狗没有返回音频直链：该曲目需要会员，或不在免费曲库")
+            raise SourceError(
+                "酷狗没有返回音频直链：该曲目需要会员，或不在免费曲库；"
+                "可在「取歌 → 音源凭据」填入酷狗 Cookie 后重试"
+            )
         urls = [
             str(item)
             for item in (payload.get("url") or payload.get("backup_url") or [])
@@ -91,7 +97,14 @@ class KugouSource(Source):
         if not urls:
             raise SourceError("酷狗返回的音频直链为空，请换一首歌")
         path = workdir / "source.mp3"
-        download(urls[0], path, referer=REFERER, on_progress=on_progress, cancel=cancel)
+        download(
+            urls[0],
+            path,
+            referer=REFERER,
+            on_progress=on_progress,
+            cancel=cancel,
+            cookies=credentials.value("kugou"),
+        )
         return DownloadedMedia(
             path=str(path),
             title=f"kugou-{song_hash[:8]}",

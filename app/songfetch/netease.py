@@ -15,6 +15,7 @@ from .base import (
     SourceError,
     title_rank_key,
 )
+from . import credentials
 from .http import download, get_json
 
 REFERER = "https://music.163.com/"
@@ -34,6 +35,7 @@ def song_url(song_id: str) -> str:
 
 class NeteaseSource(Source):
     id = "netease"
+    credential = "netease"
     label = "网易云"
     note = "免登录，VIP 曲目无法取流"
 
@@ -42,7 +44,10 @@ class NeteaseSource(Source):
         if not query:
             return []
         payload = get_json(
-            SEARCH_URL, {"s": query, "type": 1, "limit": max(1, limit)}, referer=REFERER
+            SEARCH_URL,
+            {"s": query, "type": 1, "limit": max(1, limit)},
+            referer=REFERER,
+            cookies=credentials.value("netease"),
         )
         if int(payload.get("code") or 200) != 200:
             raise SourceError(
@@ -73,12 +78,20 @@ class NeteaseSource(Source):
         direct = str(row.get("url") or "").strip()
         if not direct:
             raise SourceError(
-                "网易云没有返回音频直链：该曲需要 VIP 或数字专辑，请换一首免费歌曲"
+                "网易云没有返回音频直链：该曲需要 VIP 或数字专辑，"
+                "可在「取歌 → 音源凭据」填入已登录的网易云 Cookie 后重试"
             )
         kind = str(row.get("type") or "").lower()
         suffix = f".{kind}" if kind in ("flac", "m4a", "wav", "mp3") else ".mp3"
         path = workdir / f"source{suffix}"
-        download(direct, path, referer=REFERER, on_progress=on_progress, cancel=cancel)
+        download(
+            direct,
+            path,
+            referer=REFERER,
+            on_progress=on_progress,
+            cancel=cancel,
+            cookies=credentials.value("netease"),
+        )
         return DownloadedMedia(
             path=str(path),
             title=f"netease-{song_id}",
@@ -121,6 +134,7 @@ class NeteaseSource(Source):
             PLAYER_URL,
             {"ids": json.dumps([int(song_id)]), "br": 320000},
             referer=REFERER,
+            cookies=credentials.value("netease"),
             timeout=20.0,
         )
         rows = payload.get("data")

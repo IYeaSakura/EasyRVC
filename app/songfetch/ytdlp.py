@@ -84,8 +84,13 @@ def download(
     proxy = proxies()
     if proxy:
         options["proxy"] = proxy["http"]
-    if cookies_path and Path(cookies_path).expanduser().is_file():
-        options["cookiefile"] = str(Path(cookies_path).expanduser())
+    if cookies_path:
+        # A cookies.txt path or a pasted "SESSDATA=...; bili_jct=..." string.
+        expanded = Path(cookies_path).expanduser()
+        if expanded.is_file():
+            options["cookiefile"] = str(expanded)
+        elif "=" in cookies_path:
+            options["http_headers"]["Cookie"] = cookies_path.strip()
 
     try:
         with yt_dlp.YoutubeDL(options) as downloader:
@@ -147,8 +152,8 @@ def _explain(exc: Exception) -> str:
     lowered = text.lower()
     if "412" in text or "risk" in lowered or "风控" in text:
         return (
-            "B 站返回 412 风控：配置 EASYRVC_BILI_COOKIES（浏览器导出的 cookies.txt）"
-            "或设置 EASYRVC_SONG_PROXY 后重试"
+            "B 站返回 412 风控：在「取歌 → 音源凭据」填入 B 站 Cookie"
+            "（或 cookies.txt 路径），也可以配置取歌代理后重试"
         )
     if "403" in text:
         return "源站拒绝访问（403）：可能需要登录 Cookie 或代理"

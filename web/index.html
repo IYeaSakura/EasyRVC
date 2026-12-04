@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
   <link rel="stylesheet" href="/static/theme.css?v=1" />
 </head>
 <body>
@@ -272,6 +272,7 @@
             <span class="song-source-label">音源</span>
             <div class="song-sources" id="songSources"></div>
             <button class="song-source-retry" id="songSourcesRetry" type="button" hidden>重新检测</button>
+            <button class="song-cred-btn" id="songCredsBtn" type="button" title="配置各平台登录 Cookie，解锁 VIP 曲目">登录凭据</button>
           </div>
           <div class="control-grid two">
             <div class="field"><label class="field-label" for="songStart">片段起点（秒）</label><input class="text-input" id="songStart" type="number" min="0" step="1" value="0" /><div class="field-hint">0 表示从开头取。</div></div>
@@ -302,6 +303,26 @@
           <div class="song-history" id="songHistory"><div class="empty-note">还没有取过歌</div></div>
         </section>
       </div>
+
+      <dialog class="modal" id="songCredsModal">
+        <div class="modal-head">
+          <h2>音源登录凭据</h2>
+          <button class="ghost-btn" id="songCredsClose" type="button">关闭</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted creds-intro">
+            凭据只写入本机 <code>data/song_credentials.json</code>，不会上传到任何地方；
+            留空表示不修改，已配置的会显示掩码。可以直接粘贴浏览器里复制的 Cookie，
+            也可以填 <code>cookies.txt</code> 的路径。
+          </p>
+          <div class="creds-grid" id="songCredsFields"></div>
+          <div class="creds-actions">
+            <button class="convert-btn compact-btn" id="songCredsSave" type="button"><span class="convert-btn-main">保存</span></button>
+            <button class="ghost-btn" id="songCredsReset" type="button">全部清空</button>
+            <span class="panel-note" id="songCredsStatus"></span>
+          </div>
+        </div>
+      </dialog>
     </section>
 
     <!-- ============================ TTS ============================ -->
@@ -479,6 +500,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=5"></script>
+  <script type="module" src="/static/js/main.js?v=6"></script>
 </body>
 </html>
