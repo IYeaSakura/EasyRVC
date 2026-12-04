@@ -68,6 +68,37 @@ header.top p { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; }
   border-radius: 999px; color: var(--muted);
 }
 .toc a:hover { color: var(--text); border-color: var(--accent); text-decoration: none; }
+.algo-cards {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+  gap: 10px; margin: 20px 0 0;
+}
+.algo-card {
+  font: inherit; text-align: left; cursor: pointer; width: 100%;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; color: var(--text); display: block;
+  transition: border-color .15s ease, background .15s ease;
+}
+.algo-card:hover { border-color: var(--accent); }
+.algo-card .idx { font-family: var(--mono); font-size: 11px; color: var(--accent); }
+.algo-card .name { display: block; font-size: 14px; font-weight: 600; margin: 5px 0 4px; }
+.algo-card .desc { display: block; font-size: 12px; color: var(--muted); line-height: 1.55; }
+.algo-card .meta { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
+.algo-card[aria-selected="true"] { border-color: var(--accent); background: var(--code-bg); }
+.algo-panel[hidden] { display: none; }
+.algo-panel { margin: 0 0 34px; animation: panel-in .18s ease; }
+@keyframes panel-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .algo-panel { animation: none; } }
+.panel-nav {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border-top: 1px solid var(--line); padding-top: 16px; margin: 4px 0 34px;
+}
+.nav-btn {
+  font: inherit; font-size: 12.5px; padding: 6px 13px; border-radius: 6px;
+  border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer;
+}
+.nav-btn:hover:not(:disabled) { color: var(--text); border-color: var(--accent); }
+.nav-btn:disabled { opacity: .45; cursor: default; }
+#panelPos { font-family: var(--mono); font-size: 12px; color: var(--faint); }
 section { margin: 0 0 46px; scroll-margin-top: 24px; }
 section > h2 {
   font-size: 18px; font-weight: 600; margin: 0 0 6px;
@@ -145,18 +176,53 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
         <a class="back" href="/">返回 EasyRVC</a>
       </div>
     </div>
-    <ul class="toc">
-      <li><a href="#convert">音色转换</a></li>
-      <li><a href="#realtime">实时流式</a></li>
-      <li><a href="#separate">人声分离</a></li>
-      <li><a href="#songs">取歌</a></li>
-      <li><a href="#tts">TTS</a></li>
-      <li><a href="#segment">分段与拼接</a></li>
-      <li><a href="#training">训练（规划）</a></li>
-    </ul>
+    <div class="algo-cards" role="tablist" aria-label="算法说明目录">
+      <button class="algo-card" role="tab" type="button" data-panel="convert" aria-selected="true">
+        <span class="idx">01</span>
+        <span class="name">音色转换</span>
+        <span class="desc">RVC 三段式：内容编码、音高条件、声码器重建如何在特征层解耦。</span>
+        <span class="meta"><span class="tag now">当前引擎</span></span>
+      </button>
+      <button class="algo-card" role="tab" type="button" data-panel="realtime" aria-selected="false">
+        <span class="idx">02</span>
+        <span class="name">实时变声</span>
+        <span class="desc">窗口化流式管线：上下文、look-ahead、SOLA 接缝与延迟模型。</span>
+        <span class="meta"><span class="tag now">已上线</span><span class="tag">流式</span></span>
+      </button>
+      <button class="algo-card" role="tab" type="button" data-panel="separate" aria-selected="false">
+        <span class="idx">03</span>
+        <span class="name">人声分离</span>
+        <span class="desc">从 HT-Demucs 到 BS-RoFormer：SDR 指标与质量/速度取舍。</span>
+        <span class="meta"><span class="tag now">已上线</span></span>
+      </button>
+      <button class="algo-card" role="tab" type="button" data-panel="songs" aria-selected="false">
+        <span class="idx">04</span>
+        <span class="name">取歌</span>
+        <span class="desc">多平台适配器、凭据分层与只读探测，不靠失败反馈判断可用性。</span>
+        <span class="meta"><span class="tag now">已上线</span></span>
+      </button>
+      <button class="algo-card" role="tab" type="button" data-panel="tts" aria-selected="false">
+        <span class="idx">05</span>
+        <span class="name">TTS</span>
+        <span class="desc">两段式：通用 TTS 负责“读对”，RVC 负责“像谁”。</span>
+        <span class="meta"><span class="tag now">已上线</span></span>
+      </button>
+      <button class="algo-card" role="tab" type="button" data-panel="segment" aria-selected="false">
+        <span class="idx">06</span>
+        <span class="name">分段与拼接</span>
+        <span class="desc">按包络能量选切点，段间等功率淡化，显存可控。</span>
+        <span class="meta"><span class="tag now">已上线</span></span>
+      </button>
+      <button class="algo-card" role="tab" type="button" data-panel="training" aria-selected="false">
+        <span class="idx">07</span>
+        <span class="name">训练音色</span>
+        <span class="desc">素材 → .pth + .index 的完整链路规划与质量门禁。</span>
+        <span class="meta"><span class="tag plan">规划中</span></span>
+      </button>
+    </div>
   </header>
 
-  <section id="convert">
+  <section class="algo-panel" id="convert" data-panel="convert">
     <h2><span class="num">01</span>音色转换：RVC 三段式</h2>
     <p class="lede">目标是把“说了什么、怎么说”保留下来，只替换“是谁在说”。RVC 把这件事拆成三个可独立替换的组件：内容编码、音高条件、声码器重建。</p>
 
@@ -223,7 +289,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     <p>数字来自 Seed-VC 官方评测（M4Singer 歌唱集，RVCv2 f0 48k）与 StreamVC 论文。结论很直接：<strong>Seed-VC 在相似度与可懂度上更好，RVC 在 f0 相关性上略高且已有模型资产</strong>；StreamVC 的 70 ms 需要重训整套因果模型，不在本项目范围内。因此项目以 RVC 为主引擎，并把推理入口抽象成 <code>ChunkConverter</code>，后续可以平行接入 Seed-VC。</p>
   </section>
 
-  <section id="realtime">
+  <section class="algo-panel" id="realtime" data-panel="realtime" hidden>
     <h2><span class="num">02</span>实时变声：窗口化 + SOLA</h2>
     <p class="lede">RVC 不是流式模型。想让它实时，唯一稳妥的办法是“喂大上下文、只取中段、在接缝处做相位对齐的叠加”。</p>
 
@@ -238,9 +304,9 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
         <rect class="d-node" x="14" y="36" width="240" height="34" rx="6"/>
         <text class="d-sub" x="134" y="58" text-anchor="middle">左上下文 1000 ms（算完丢弃）</text>
         <rect class="d-emph" x="254" y="36" width="120" height="34" rx="6"/>
-        <text class="d-title" x="314" y="58" text-anchor="middle">输出 256 ms</text>
+        <text class="d-title" x="314" y="58" text-anchor="middle">输出 320 ms</text>
         <rect class="d-node" x="374" y="36" width="76" height="34" rx="6"/>
-        <text class="d-sub" x="412" y="58" text-anchor="middle">look-ahead 64</text>
+        <text class="d-sub" x="412" y="58" text-anchor="middle">look-ahead 160</text>
 
         <text class="d-label" x="14" y="106">第 N+1 块</text>
         <rect class="d-node" x="254" y="116" width="240" height="34" rx="6"/>
@@ -248,12 +314,12 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
         <rect class="d-emph" x="494" y="116" width="120" height="34" rx="6"/>
         <text class="d-title" x="554" y="138" text-anchor="middle">输出 256 ms</text>
         <path class="d-arrow" d="M374 70 V112" marker-end="url(#a2)"/>
-        <text class="d-label" x="384" y="96">步进 = 256 ms</text>
+        <text class="d-label" x="384" y="96">步进 = 320 ms</text>
 
         <path class="d-arrow" d="M14 176 H120" marker-end="url(#a2)"/>
-        <text class="d-label" x="128" y="180">SOLA：在 ±10 ms 内做归一化互相关，找相位最匹配的拼点</text>
+        <text class="d-label" x="128" y="180">SOLA：在 ±20 ms 内做归一化互相关，找相位最匹配的拼点</text>
         <path class="d-arrow" d="M440 176 H540" marker-end="url(#a2)"/>
-        <text class="d-label" x="548" y="180">等功率交叉淡化 32 ms</text>
+        <text class="d-label" x="548" y="180">等功率交叉淡化 48 ms</text>
       </svg>
       <figcaption>窗口在绝对时间轴上切分，每块净推进固定为 chunk，因此延迟不会随块数累积。</figcaption>
     </figure>
@@ -261,8 +327,8 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     <h3>六条硬约束</h3>
     <ul>
       <li><strong>上下文不能省</strong>：解码器内部要保留约 24 个特征帧（240 ms）的 lead-in，冷启动的块边界必出“电音”。生产实现（Applio / RVC-WebUI rtrvc）用 250 ms 块配 2.5 s 上下文。</li>
-      <li><strong>不能反射补齐</strong>：离线管线的 <code>x_pad=1 s</code> 会把 256 ms 的块镜像成 2.2 s 假音频，F0 与内容特征全错。流式入口只保留 0.1 s 的真实边距。</li>
-      <li><strong>不能逐块归一化</strong>：每块各自拉满会让音量泵动；改用固定增益 + <code>tanh</code> 软限幅。</li>
+      <li><strong>不能反射补齐</strong>：离线管线的 <code>x_pad=1 s</code> 会把 256 ms 的块镜像成 2.2 s 假音频，F0 与内容特征全错。流式入口只保留 60–80 ms 的真实边距，并且让 look-ahead 覆盖这段边距，使镜像只落在感受野之外。</li>
+      <li><strong>不能逐块归一化</strong>：每块各自拉满会让音量泵动；改用固定增益 + <code>tanh</code> 软限幅，输入端另加慢跟随的响度控制。</li>
       <li><strong>队列必须有界</strong>：推理慢于实时时，堆积队列只会让延迟无限上涨；现在是“丢最旧”，延迟恒定。</li>
       <li><strong>不能强求两端同采样率</strong>：麦克风 44.1 kHz、耳返 48 kHz 是常见组合，PortAudio 也不允许跨主机 API 开单条双工流。现在分别探测两端，能共用就开双工流；否则开两条独立流，在输出队列前用多相重采样把监听信号转到耳返采样率，推理链保持在麦克风采样率上。</li>
       <li><strong>接口比设备更关键</strong>：Windows 会把同一块硬件同时暴露成 WASAPI / MME / DirectSound / WDM-KS 四套接口，WDM-KS 直连驱动，启动时常报 <code>PaErrorCode -9999</code>（<code>WdmSyncIoctl: DeviceIoControl</code>）。因此启动时会按「WASAPI → MME → DirectSound → WDM-KS」轮换接口重试，块长被驱动拒绝时退回驱动默认周期；双工流失败则拆成两条独立流——两条流时钟独立，所以宁可不共用设备，也避免双工时间轴缓慢漂移。</li>
@@ -270,12 +336,31 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
 
     <div class="formula">端到端延迟 ≈ chunk + look-ahead + 推理耗时 + 队列深度 × chunk</div>
 
+    <h3>六个失真源</h3>
+    <p>RVC 的离线管线是「整段音频一次算完」，搬进流式之后，损失几乎全部发生在<strong>块的边界</strong>上。下面六个位置是实时链路里真正让听感变差的地方，括号里是本项目对应的处理。</p>
+    <table>
+      <thead><tr><th>#</th><th>环节</th><th>失真来源</th><th>处理方式</th></tr></thead>
+      <tbody>
+        <tr><td class="num">①</td><td>采集</td><td>离线用 <code>filtfilt</code> 做 48 Hz 高通，零相位但非因果，逐块调用会重置滤波器状态 → 块边缘瞬变</td><td>改为带 <code>zi</code> 的有状态 IIR，滤波状态跨块延续</td></tr>
+        <tr><td class="num">②</td><td>特征</td><td>窗口右侧补 <code>pad_s</code> 秒镜像音频，镜像内容会进入 HuBERT 与 F0 的感受野</td><td>look-ahead 覆盖真实未来音频，<code>look-ahead + pad ≥ 240 ms</code></td></tr>
+        <tr><td class="num">③</td><td>特征</td><td>内容特征逐块独立提取，重叠区不一致 → 音色在接缝处跳</td><td>检索结果按绝对特征帧做时序平滑（跨块复用）</td></tr>
+        <tr><td class="num">④</td><td>生成</td><td>训练集按峰值归一化，输入电平偏低时音色会漂</td><td>麦克风端做广播式响度控制（attack 20 ms / release 300 ms）</td></tr>
+        <tr><td class="num">⑤</td><td>生成</td><td>每块独立查 FAISS，相邻块可能命中不同音色片段</td><td>检索权重按帧做 EMA 平滑</td></tr>
+        <tr><td class="num">⑥</td><td>拼接</td><td>相邻块相位不一致，SOLA 偏移在 ±10 ms 内随机跳动</td><td>搜索范围 ±20 ms + 偏移惩罚 + 淡化 48 ms</td></tr>
+      </tbody>
+    </table>
+    <p>此外，F0 估计本身也会出错：RMVPE 在块边缘偶尔会锁到二次谐波（听起来像金属音），或者把低频隆隆声当成基频。对应处理是 <strong>F0 范围自适应</strong>（55–1100 Hz，超出即判为清音）与 <strong>倍频保护</strong>（中值滤波 + 倍频下行修正）。</p>
+
+    <div class="callout">
+      <strong>还没做的两项：</strong>HuBERT 内容特征跨块缓存（把特征按 hop 对齐缓存，只对新增部分前向）能真正消除 ③ 并省掉大量 CPU，但需要额外的感受野余量；FCPE 作为更准更快的 F0 后端需要额外权重与依赖。两者都在第二批。
+    </div>
+
     <table>
       <thead><tr><th>档位</th><th class="num">chunk</th><th class="num">上下文</th><th class="num">look-ahead</th><th>典型延迟</th><th>适用</th></tr></thead>
       <tbody>
-        <tr><td>低延迟</td><td class="num">200 ms</td><td class="num">600 ms</td><td class="num">48 ms</td><td>≈350–450 ms</td><td>独显、安静环境</td></tr>
-        <tr><td>均衡（默认）</td><td class="num">256 ms</td><td class="num">1000 ms</td><td class="num">64 ms</td><td>≈420–520 ms</td><td>大多数场景</td></tr>
-        <tr><td>稳定</td><td class="num">384 ms</td><td class="num">1600 ms</td><td class="num">80 ms</td><td>≈550–700 ms</td><td>核显 / 弱卡</td></tr>
+        <tr><td>低延迟</td><td class="num">200 ms</td><td class="num">600 ms</td><td class="num">96 ms</td><td>≈350–450 ms</td><td>独显、安静环境</td></tr>
+        <tr><td>均衡（默认）</td><td class="num">320 ms</td><td class="num">1000 ms</td><td class="num">160 ms</td><td>≈480–580 ms</td><td>大多数场景</td></tr>
+        <tr><td>稳定</td><td class="num">384 ms</td><td class="num">1600 ms</td><td class="num">320 ms</td><td>≈700–820 ms</td><td>核显 / 弱卡，或追求零镜像伪音</td></tr>
       </tbody>
     </table>
 
@@ -284,7 +369,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     </div>
   </section>
 
-  <section id="separate">
+  <section class="algo-panel" id="separate" data-panel="separate" hidden>
     <h2><span class="num">03</span>人声分离：从 Demucs 到 RoFormer</h2>
     <p class="lede">分离的质量用 SDR 衡量。这个领域在 2024 年被 Band-Split RoFormer 系列整体抬高了一档。</p>
 
@@ -336,7 +421,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     <p><strong>取舍：</strong>BS-RoFormer 比 HT-Demucs 高约 3.5 dB 人声 SDR，但单曲耗时是数倍，且权重与推理栈都换了一套。项目当前默认 htdemucs（交互式转换够用），保留 <code>SeparationBackend</code> 抽象：后续可新增 RoFormer 后端并在设置里按“质量 / 速度”选择，而不改调用方。</p>
   </section>
 
-  <section id="songs">
+  <section class="algo-panel" id="songs" data-panel="songs" hidden>
     <h2><span class="num">04</span>取歌：适配器 + 只读凭据探测</h2>
     <p class="lede">取歌的复杂度不在算法，而在“每个平台都不一样”。因此把差异关进适配器，把凭据状态变成可测的显式对象。</p>
     <ul>
@@ -347,7 +432,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     </ul>
   </section>
 
-  <section id="tts">
+  <section class="algo-panel" id="tts" data-panel="tts" hidden>
     <h2><span class="num">05</span>TTS：两段式“先说话，再换声”</h2>
     <p class="lede">项目不训练 TTS 声学模型，而是把通用 TTS 当作“内容源”，再用 RVC 把音色换掉，因此新增音色只需要一个 .pth。</p>
     <ul>
@@ -358,7 +443,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     <p>这条链路的上限由 RVC 决定：TTS 负责“读对”，RVC 负责“像谁”。</p>
   </section>
 
-  <section id="segment">
+  <section class="algo-panel" id="segment" data-panel="segment" hidden>
     <h2><span class="num">06</span>分段与拼接</h2>
     <p class="lede">长音频直接整段推理会吃满显存。分段的关键不是“切”，而是“切在哪”。</p>
     <ul>
@@ -369,7 +454,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     </ul>
   </section>
 
-  <section id="training">
+  <section class="algo-panel" id="training" data-panel="training" hidden>
     <h2><span class="num">07</span>训练音色模型<span class="tag plan">规划中</span></h2>
     <p class="lede">目标是在 WebUI 内完成“素材 → 可用的 .pth + .index”，不要求用户会用命令行。下面是已经定下的架构，接口预留、实现待排期。</p>
 
@@ -423,6 +508,12 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     </div>
   </section>
 
+  <nav class="panel-nav" aria-label="算法说明翻页">
+    <button class="nav-btn" id="prevPanel" type="button">← 上一个</button>
+    <span id="panelPos">1 / 7</span>
+    <button class="nav-btn" id="nextPanel" type="button">下一个 →</button>
+  </nav>
+
   <aside class="callout">
     <strong>关于数字：</strong>SDR 取自 MUSDB18-HQ / Multisong 公开评测与 MVSEP 的模型页；SECS / CER / F0CORR 取自 Seed-VC 官方 EVAL.md。不同数据集、不同切分口径的数字不能直接横比，这里的用途是判断量级与取舍方向。
   </aside>
@@ -444,6 +535,54 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     root.dataset.theme = next;
     try { localStorage.setItem("easyrvc.theme", next); } catch (e) { /* ignore */ }
   });
+})();
+
+(function () {
+  var cards = Array.prototype.slice.call(document.querySelectorAll(".algo-card"));
+  var panels = Array.prototype.slice.call(document.querySelectorAll(".algo-panel"));
+  var prev = document.getElementById("prevPanel");
+  var next = document.getElementById("nextPanel");
+  var pos = document.getElementById("panelPos");
+  if (!cards.length || !panels.length) return;
+
+  function activate(name, push) {
+    var index = -1;
+    panels.forEach(function (panel, i) {
+      if (panel.dataset.panel === name) index = i;
+    });
+    if (index < 0) index = 0;
+    panels.forEach(function (panel) {
+      panel.hidden = panel.dataset.panel !== panels[index].dataset.panel;
+    });
+    cards.forEach(function (card) {
+      card.setAttribute("aria-selected", card.dataset.panel === panels[index].dataset.panel ? "true" : "false");
+    });
+    pos.textContent = (index + 1) + " / " + panels.length;
+    prev.disabled = index <= 0;
+    next.disabled = index >= panels.length - 1;
+    if (push && window.history && window.history.replaceState) {
+      window.history.replaceState(null, "", "#" + panels[index].dataset.panel);
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+
+  cards.forEach(function (card) {
+    card.addEventListener("click", function () {
+      activate(card.dataset.panel, true);
+    });
+  });
+  prev.addEventListener("click", function () {
+    var current = panels.findIndex(function (panel) { return !panel.hidden; });
+    if (current > 0) activate(panels[current - 1].dataset.panel, true);
+  });
+  next.addEventListener("click", function () {
+    var current = panels.findIndex(function (panel) { return !panel.hidden; });
+    if (current >= 0 && current < panels.length - 1) activate(panels[current + 1].dataset.panel, true);
+  });
+  window.addEventListener("hashchange", function () {
+    activate((window.location.hash || "").replace("#", ""), false);
+  });
+  activate((window.location.hash || "").replace("#", "") || panels[0].dataset.panel, false);
 })();
 </script>
 </body>

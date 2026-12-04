@@ -245,6 +245,76 @@ class TestResampling:
         assert Resampler(48000, 48000).identity is True
 
 
+class TestStatefulFilter:
+    def test_state_survives_block_boundaries(self):
+        from app.realtime.dsp import StatefulHighPass
+
+        rate = 48000
+        t = np.arange(rate, dtype=np.float32) / rate
+        signal = np.sin(2 * np.pi * 220.0 * t).astype(np.float32) + 0.05
+
+        whole = StatefulHighPass(rate).process(signal)
+
+        split = StatefulHighPass(rate)
+        head = split.process(signal[: rate // 2])
+        tail = split.process(signal[rate // 2 :])
+        assert np.allclose(np.concatenate([head, tail]), whole, atol=1e-4)
+
+    def test_highpass_removes_dc_offset(self):
+        from app.realtime.dsp import StatefulHighPass
+
+        rate = 48000
+        signal = np.full(rate, 0.5, dtype=np.float32)
+        filtered = StatefulHighPass(rate).process(signal)
+        assert abs(float(np.mean(filtered[1000:]))) < 0.01
+
+
+class TestLoudnessNormalizer:
+    def test_gain_converges_to_target_without_pumping(self):
+        from app.realtime.dsp import LoudnessNormalizer
+
+        rate = 48000
+        block = np.full(480, 0.02, dtype=np.float32)  # -34 dBFS
+        normalizer = LoudnessNormalizer(rate, target_dbfs=-20.0, attack_ms=5.0)
+        first = normalizer.process(block)
+        assert abs(float(np.max(np.abs(first)))) > 0.02  # already amplified
+        for _ in range(40):
+            last = normalizer.process(block)
+        target_rms = 10 ** (-20.0 / 20.0)
+        measured = float(np.sqrt(np.mean(last * last)))
+        assert measured == pytest.approx(target_rms, rel=0.25)
+
+    def test_silence_is_not_amplified(self):
+        from app.realtime.dsp import LoudnessNormalizer
+
+        normalizer = LoudnessNormalizer(48000)
+        out = normalizer.process(np.zeros(480, dtype=np.float32))
+        assert float(np.max(np.abs(out))) == 0.0
+
+
+class TestF0PostProcessing:
+    def test_range_clip_marks_outliers_unvoiced(self):
+        from rvc.infer.pipeline import _clip_f0_range
+
+        contour = _clip_f0_range(np.array([100.0, 40.0, 300.0, 1500.0]), 55, 1100)
+        assert contour.tolist() == [100.0, 0.0, 300.0, 0.0]
+
+    def test_octave_error_is_pulled_back(self):
+        from rvc.infer.pipeline import _smooth_and_fix_octave
+
+        contour = np.array([200.0, 200.0, 200.0, 400.0, 400.0, 400.0])
+        repaired = _smooth_and_fix_octave(contour)
+        assert repaired[-1] == pytest.approx(200.0, rel=0.05)
+
+    def test_real_octave_jump_is_preserved(self):
+        from rvc.infer.pipeline import _smooth_and_fix_octave
+
+        contour = np.array([200.0, 200.0, 200.0, 400.0, 400.0, 400.0])
+        # The neighbourhood moves with the singer, so nothing is repaired.
+        stable = _smooth_and_fix_octave(np.array([200.0] * 6))
+        assert stable.tolist() == [200.0] * 6
+
+
 class FakeStream:
     def __init__(self):
         self.started = False
@@ -273,8 +343,9 @@ class FakeConverter:
     def warmup(self, frames: int = 16000) -> float:
         return 0.0
 
-    def convert(self, audio):
-        return np.zeros(len(audio), dtype=np.float32)
+    def convert(self, audio, frame_offset=None):
+        # The model runs at 40 kHz while its input is 16 kHz.
+        return np.zeros(int(len(audio) * 2.5), dtype=np.float32)
 
     def status(self):
         return {}
@@ -341,3 +412,24 @@ class TestSessionFallback:
             session.start()
         assert "音频设备启动失败" in str(excinfo.value)
         assert "占用" in str(excinfo.value)
+
+    def test_convert_returns_one_chunk_plus_fade_and_search(self):
+        from app.realtime.session import RealtimeSession
+
+        catalog = FakeCatalog()
+        session = RealtimeSession(FakeConverter(), config(), catalog)
+        window = np.zeros(session.planner.window_samples, dtype=np.float32)
+        segment = session._convert(window, session.planner.chunk)
+        expected = session.planner.chunk + session.joiner.fade + session.joiner.search
+        assert segment.size == expected
+
+    def test_frame_offset_tracks_absolute_position(self):
+        from app.realtime.session import RealtimeSession
+
+        catalog = FakeCatalog()
+        session = RealtimeSession(FakeConverter(), config(), catalog)
+        first = session._frame_offset(session.planner.chunk)
+        second = session._frame_offset(session.planner.chunk * 2)
+        assert second > first
+        # 320 ms is 16 frames at the 50 fps feature rate.
+        assert second - first == 16

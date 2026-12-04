@@ -34,6 +34,67 @@ bh, ah = signal.butter(
 )
 
 
+def _clip_f0_range(f0, f0_min: int, f0_max: int):
+    """Mark implausible F0 frames as unvoiced (0 Hz).
+
+    RVC quantises F0 into 256 mel buckets over 50–1100 Hz. A frame that is
+    really a rumble or a hiss therefore lands in a valid bucket and becomes
+    audible as a metallic artefact; dropping it keeps the model in its
+    unvoiced branch instead.
+    """
+    contour = np.asarray(f0, dtype=np.float64).copy()
+    if contour.size == 0:
+        return contour
+    contour[(contour < f0_min) | (contour > f0_max)] = 0.0
+    return contour
+
+
+def _smooth_and_fix_octave(f0, radius: int = 2):
+    """Median-smooth the F0 contour and repair octave-up errors.
+
+    Two failures dominate real-time speech: isolated spikes (a single frame
+    jumping to a harmonic) and sustained octave-up errors where the tracker
+    locks onto the second harmonic for a few frames. The median filter kills
+    the spikes; the octave repair halves a frame that sits at almost exactly
+    twice a stable neighbourhood.
+    """
+    contour = np.asarray(f0, dtype=np.float64).copy()
+    size = contour.size
+    if size == 0:
+        return contour
+    smoothed = contour.copy()
+    for index in range(size):
+        if contour[index] <= 0:
+            continue
+        low = max(0, index - radius)
+        high = min(size, index + radius + 1)
+        window = contour[low:high]
+        window = window[window > 0]
+        if window.size:
+            smoothed[index] = float(np.median(window))
+    repaired = smoothed.copy()
+    for index in range(1, size):
+        if repaired[index] <= 0:
+            continue
+        low = max(0, index - radius - 1)
+        reference = repaired[low:index]
+        reference = reference[reference > 0]
+        if reference.size < 2:
+            continue
+        median = float(np.median(reference))
+        if median <= 0:
+            continue
+        ratio = repaired[index] / median
+        # Only repair a clean double jump when the previous frame stayed
+        # close to the neighbourhood median; real octave jumps are rare in
+        # speech and a singer doubling the pitch would move the whole frame.
+        previous = repaired[index - 1]
+        stable = previous > 0 and abs(previous - median) / median < 0.12
+        if stable and 1.8 < ratio < 2.2:
+            repaired[index] = median
+    return repaired
+
+
 class AudioProcessor:
     """
     A class for processing audio signals, specifically for adjusting RMS levels.
@@ -207,6 +268,9 @@ class Pipeline:
         f0_autotune_strength: float = 1.0,
         proposed_pitch: bool = False,
         proposed_pitch_threshold: float = 155.0,
+        f0_min: int = None,
+        f0_max: int = None,
+        octave_protect: bool = False,
     ):
         """
         Estimates the fundamental frequency (F0) of a given audio signal using various methods.
@@ -222,6 +286,9 @@ class Pipeline:
             f0_autotune_strength: Strength of autotune.
             proposed_pitch: whether to apply proposed pitch adjustment
             proposed_pitch_threshold: target frequency, 155.0 for male, 255.0 for female
+            f0_min: Lowest plausible F0 in Hz; frames outside the range are unvoiced.
+            f0_max: Highest plausible F0 in Hz.
+            octave_protect: Repair second-harmonic (octave up) errors.
         """
         global f0_mel_min, f0_mel_max
         # EasyRVC may pin pitch extraction to CPU to save VRAM on 6 GB cards.
@@ -235,13 +302,15 @@ class Pipeline:
             x /= scale
         elif not np.isfinite(scale):
             x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
+        low = self.f0_min if f0_min is None else int(f0_min)
+        high = self.f0_max if f0_max is None else int(f0_max)
         if f0_method in ("yin", "pyin"):
             if "yin" not in self.f0_models:
                 self.f0_models["yin"] = YIN(
                     sample_rate=self.sample_rate,
                     hop_size=self.window,
-                    f0_min=self.f0_min,
-                    f0_max=self.f0_max,
+                    f0_min=low,
+                    f0_max=high,
                 )
             f0 = self.f0_models["yin"].get_f0(x, p_len=p_len)
         elif f0_method == "rmvpe":
@@ -253,6 +322,14 @@ class Pipeline:
                     high_register={"enabled": False},
                 )
             f0 = self.f0_models["rmvpe"].get_f0(x, filter_radius=0.03)
+
+        # Streaming hygiene: keep the contour inside the plausible range of a
+        # human voice and repair the octave-up errors that show up at block
+        # edges. Both run before the pitch shift, so the limits refer to the
+        # source pitch.
+        f0 = _clip_f0_range(f0, low, high)
+        if octave_protect:
+            f0 = _smooth_and_fix_octave(f0)
 
         # f0 adjustments
         if f0_autotune is True:
@@ -318,6 +395,9 @@ class Pipeline:
         index_rate,
         version,
         protect,
+        index_smoothing: float = 0.0,
+        frame_offset: int = None,
+        embedding_cache: dict = None,
     ):
         """
         Performs voice conversion on a given audio segment.
@@ -354,7 +434,13 @@ class Pipeline:
                 index
             ):  # set by parent function, only true if index is available, loaded, and index rate > 0
                 feats = self._retrieve_speaker_embeddings(
-                    feats, index, big_npy, index_rate
+                    feats,
+                    index,
+                    big_npy,
+                    index_rate,
+                    smoothing=index_smoothing,
+                    frame_offset=frame_offset,
+                    cache=embedding_cache,
                 )
             # feature upsampling
             feats = F.interpolate(feats.permute(0, 2, 1), scale_factor=2).permute(
@@ -397,12 +483,34 @@ class Pipeline:
             self.metrics["segments"] = int(self.metrics.get("segments", 0)) + 1
         return audio1
 
-    def _retrieve_speaker_embeddings(self, feats, index, big_npy, index_rate):
+    def _retrieve_speaker_embeddings(
+        self,
+        feats,
+        index,
+        big_npy,
+        index_rate,
+        smoothing: float = 0.0,
+        frame_offset: int = None,
+        cache: dict = None,
+    ):
         npy = feats[0].cpu().numpy()
         score, ix = index.search(npy, k=8)
         weight = np.square(1 / score)
         weight /= weight.sum(axis=1, keepdims=True)
         npy = np.sum(big_npy[ix] * np.expand_dims(weight, axis=2), axis=1)
+        if cache is not None and frame_offset is not None and smoothing > 0:
+            # Streaming: the same absolute frames appear again in the next
+            # window, so blending them with the previous result keeps the
+            # retrieved timbre continuous instead of jumping between the
+            # nearest neighbours of every block.
+            smoothed = npy.copy()
+            for row in range(npy.shape[0]):
+                key = int(frame_offset) + row
+                previous = cache.get(key)
+                if previous is not None:
+                    smoothed[row] = smoothing * previous + (1.0 - smoothing) * npy[row]
+                cache[key] = smoothed[row]
+            npy = smoothed
         # FAISS scores/index data can promote this array to float64. Metal
         # rejects doubles during transfer, before operator fallback can run.
         if self.device == "mps":
@@ -435,6 +543,13 @@ class Pipeline:
         normalize=True,
         speaker_index=None,
         speaker_bank=None,
+        pre_filtered=False,
+        f0_min=None,
+        f0_max=None,
+        octave_protect=False,
+        index_smoothing=0.0,
+        frame_offset=None,
+        embedding_cache=None,
     ):
         """
         The main pipeline function for performing voice conversion.
@@ -501,7 +616,13 @@ class Pipeline:
             t_pad = max(1, int(self.sample_rate * float(pad_s)))
             t_pad_tgt = max(1, int(self.tgt_sr * float(pad_s)))
             t_pad2 = t_pad * 2
-        audio = signal.filtfilt(bh, ah, audio)
+        if pre_filtered:
+            # The streaming path filters the microphone signal with a stateful
+            # IIR, so the zero-phase filter below would only undo that work
+            # and re-introduce a per-block transient.
+            audio = np.asarray(audio, dtype=np.float32)
+        else:
+            audio = signal.filtfilt(bh, ah, audio)
         audio_pad = np.pad(audio, (self.window // 2, self.window // 2), mode="reflect")
         opt_ts = []
         if audio_pad.shape[0] > self.t_max:
@@ -534,6 +655,9 @@ class Pipeline:
                 f0_autotune_strength,
                 proposed_pitch,
                 proposed_pitch_threshold,
+                f0_min=f0_min,
+                f0_max=f0_max,
+                octave_protect=octave_protect,
             )
             if metrics is not None:
                 metrics["f0_seconds"] = round(time.perf_counter() - _f0_started, 4)
@@ -564,6 +688,13 @@ class Pipeline:
                         index_rate,
                         version,
                         protect,
+                        index_smoothing=index_smoothing,
+                        frame_offset=(
+                            None
+                            if frame_offset is None
+                            else frame_offset + s // self.window
+                        ),
+                        embedding_cache=embedding_cache,
                     )[t_pad_tgt:-t_pad_tgt]
                 )
             else:
@@ -580,6 +711,13 @@ class Pipeline:
                         index_rate,
                         version,
                         protect,
+                        index_smoothing=index_smoothing,
+                        frame_offset=(
+                            None
+                            if frame_offset is None
+                            else frame_offset + s // self.window
+                        ),
+                        embedding_cache=embedding_cache,
                     )[t_pad_tgt:-t_pad_tgt]
                 )
             s = t
@@ -598,6 +736,13 @@ class Pipeline:
                     index_rate,
                     version,
                     protect,
+                    index_smoothing=index_smoothing,
+                    frame_offset=(
+                        None
+                        if frame_offset is None
+                        else frame_offset + (0 if t is None else t // self.window)
+                    ),
+                    embedding_cache=embedding_cache,
                 )[t_pad_tgt:-t_pad_tgt]
             )
         else:
@@ -614,6 +759,13 @@ class Pipeline:
                     index_rate,
                     version,
                     protect,
+                    index_smoothing=index_smoothing,
+                    frame_offset=(
+                        None
+                        if frame_offset is None
+                        else frame_offset + (0 if t is None else t // self.window)
+                    ),
+                    embedding_cache=embedding_cache,
                 )[t_pad_tgt:-t_pad_tgt]
             )
         self._report_progress(1.0)

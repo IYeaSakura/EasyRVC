@@ -235,6 +235,11 @@ Pick a microphone and an ear-back output, choose a model and a latency preset, t
 **开始变声**. Wear headphones: the output is live and speaker feedback will howl instantly.
 The streaming path keeps 0.6–1.6 s of past audio as context, emits only a 200–384 ms middle
 chunk, aligns seams with SOLA, and drops stale chunks instead of growing the queue.
+The default preset is tuned for stability: 320 ms chunks, 160 ms look-ahead, 48 ms
+cross-fade and a 0.02 offset penalty. The microphone chain uses a stateful high-pass
+instead of the offline zero-phase filter (no transient at block edges), plus
+broadcast-style loudness control, F0 range clamping with octave protection and
+time-smoothed FAISS retrieval.
 A silence gate keeps room noise out of the model. The device picker collapses Windows
 API duplicates (WASAPI / MME / DirectSound / WDM-KS) into one physical device per name.
 The microphone and ear-back device do not need a shared sample rate: a single duplex

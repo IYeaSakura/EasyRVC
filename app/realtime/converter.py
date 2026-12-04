@@ -67,6 +67,10 @@ class ChunkConverter:
         self._f0_method = config.f0_method
         if self._f0_method == "rmvpe" and not loaded.extra.get("rmvpe", True):
             self._f0_method = "yin"
+        # Retrieved timbre per absolute feature frame; reused across blocks so
+        # the FAISS neighbours cannot jump between blocks.
+        self._embedding_cache: dict[int, np.ndarray] = {}
+        self._cache_limit = 6000
 
     @property
     def input_sample_rate(self) -> int:
@@ -101,7 +105,13 @@ class ChunkConverter:
         self.convert(tone)
         return 0.0
 
-    def convert(self, audio: np.ndarray) -> np.ndarray:
+    def _prune_cache(self) -> None:
+        if len(self._embedding_cache) <= self._cache_limit:
+            return
+        keep = sorted(self._embedding_cache)[-self._cache_limit // 2 :]
+        self._embedding_cache = {key: self._embedding_cache[key] for key in keep}
+
+    def convert(self, audio: np.ndarray, frame_offset: int = None) -> np.ndarray:
         vc = self.converter.vc
         if vc is None:
             raise RealtimeError("RVC 网络未初始化")
@@ -133,9 +143,19 @@ class ChunkConverter:
                 normalize=False,
                 speaker_index=index,
                 speaker_bank=bank,
+                # The microphone signal is already filtered with a stateful
+                # high-pass, so the zero-phase filter is skipped.
+                pre_filtered=True,
+                f0_min=int(self.config.f0_min),
+                f0_max=int(self.config.f0_max),
+                octave_protect=bool(self.config.octave_protect),
+                index_smoothing=float(self.config.index_smoothing),
+                frame_offset=frame_offset,
+                embedding_cache=self._embedding_cache,
             )
         except Exception as exc:
             raise RealtimeError(f"实时推理失败：{exc}") from exc
+        self._prune_cache()
         return np.asarray(converted, dtype=np.float32).reshape(-1)
 
     def status(self) -> dict[str, Any]:

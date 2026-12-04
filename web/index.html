@@ -395,14 +395,24 @@
             <div class="panel-head"><div>流式参数</div><span class="panel-note">档位会覆盖这里的默认值</span></div>
             <div class="settings-body">
               <div class="control-grid three">
-                <div class="field"><label class="field-label">分块 ms</label><input class="text-input" type="number" id="rtChunk" min="96" max="600" step="32" value="256" /></div>
+                <div class="field"><label class="field-label">分块 ms</label><input class="text-input" type="number" id="rtChunk" min="96" max="600" step="32" value="320" /></div>
                 <div class="field"><label class="field-label">上下文 ms</label><input class="text-input" type="number" id="rtContext" min="160" max="3000" step="100" value="1000" /></div>
-                <div class="field"><label class="field-label">look-ahead ms</label><input class="text-input" type="number" id="rtLookahead" min="0" max="200" step="8" value="64" /></div>
+                <div class="field"><label class="field-label">look-ahead ms</label><input class="text-input" type="number" id="rtLookahead" min="0" max="400" step="8" value="160" /></div>
               </div>
               <div class="control-grid three">
-                <div class="field"><label class="field-label">交叉淡化 ms</label><input class="text-input" type="number" id="rtCrossfade" min="0" max="80" step="4" value="32" /></div>
-                <div class="field"><label class="field-label">SOLA 搜索 ms</label><input class="text-input" type="number" id="rtSola" min="0" max="40" step="2" value="10" /></div>
+                <div class="field"><label class="field-label">交叉淡化 ms</label><input class="text-input" type="number" id="rtCrossfade" min="0" max="120" step="4" value="48" /></div>
+                <div class="field"><label class="field-label">SOLA 搜索 ms</label><input class="text-input" type="number" id="rtSola" min="0" max="40" step="2" value="20" /></div>
                 <div class="field"><label class="field-label">静音门限 dBFS</label><input class="text-input" type="number" id="rtGate" min="-80" max="-20" step="2" value="-50" /></div>
+              </div>
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">F0 下限 Hz</label><input class="text-input" type="number" id="rtF0Min" min="20" max="500" step="5" value="55" /></div>
+                <div class="field"><label class="field-label">F0 上限 Hz</label><input class="text-input" type="number" id="rtF0Max" min="200" max="2000" step="20" value="1100" /></div>
+                <div class="field"><label class="field-label">索引平滑</label><input class="text-input" type="number" id="rtIndexSmooth" min="0" max="0.95" step="0.05" value="0.35" /></div>
+              </div>
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">目标响度 dBFS</label><input class="text-input" type="number" id="rtTargetDb" min="-60" max="0" step="1" value="-20" /></div>
+                <div class="field"><label class="field-label">填充边距 ms</label><input class="text-input" type="number" id="rtPad" min="0" max="200" step="5" value="80" /></div>
+                <div class="field"><label class="field-label">倍频保护</label><select class="text-input" id="rtOctave"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
               </div>
             </div>
           </section>

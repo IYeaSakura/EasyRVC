@@ -12,9 +12,9 @@ import { toast } from "../core/toast.js";
 import { modelRecommended } from "./models.js";
 
 const PRESETS = {
-  low: { chunk_ms: 200, context_ms: 600, lookahead_ms: 48 },
-  balanced: { chunk_ms: 256, context_ms: 1000, lookahead_ms: 64 },
-  stable: { chunk_ms: 384, context_ms: 1600, lookahead_ms: 80 },
+  low: { chunk_ms: 200, context_ms: 600, lookahead_ms: 96 },
+  balanced: { chunk_ms: 320, context_ms: 1000, lookahead_ms: 160 },
+  stable: { chunk_ms: 384, context_ms: 1600, lookahead_ms: 320 },
 };
 
 function levelPercent(level) {
@@ -99,6 +99,10 @@ function applyPresetInputs(name) {
 
 function collectPayload() {
   const preset = $("#rtPresetSeg .seg.is-active")?.dataset.preset || "balanced";
+  const number = (id, fallback) => {
+    const value = Number($(id)?.value);
+    return Number.isFinite(value) ? value : fallback;
+  };
   return {
     preset,
     model_id: $("#rtModel").value || "feiyu",
@@ -106,17 +110,23 @@ function collectPayload() {
     f0_device: $("#rtF0Seg .seg.is-active")?.dataset.f0 || "cpu",
     input_device: Number($("#rtInput").value),
     output_device: Number($("#rtOutput").value),
-    chunk_ms: Number($("#rtChunk").value),
-    context_ms: Number($("#rtContext").value),
-    lookahead_ms: Number($("#rtLookahead").value),
-    crossfade_ms: Number($("#rtCrossfade").value),
-    sola_search_ms: Number($("#rtSola").value),
-    gate_db: Number($("#rtGate").value),
-    monitor_gain: Number($("#rtMonitor").value),
-    pitch: Number($("#rtPitch").value),
-    index_rate: Number($("#rtIndex").value),
-    protect: Number($("#rtProtect").value),
+    chunk_ms: number("#rtChunk", 320),
+    context_ms: number("#rtContext", 1000),
+    lookahead_ms: number("#rtLookahead", 160),
+    crossfade_ms: number("#rtCrossfade", 48),
+    sola_search_ms: number("#rtSola", 20),
+    gate_db: number("#rtGate", -50),
+    monitor_gain: number("#rtMonitor", 1),
+    pitch: number("#rtPitch", 0),
+    index_rate: number("#rtIndex", 0),
+    protect: number("#rtProtect", 0.33),
     rms_mix: 1.0,
+    f0_min: number("#rtF0Min", 55),
+    f0_max: number("#rtF0Max", 1100),
+    index_smoothing: number("#rtIndexSmooth", 0.35),
+    target_dbfs: number("#rtTargetDb", -20),
+    pad_s: number("#rtPad", 80) / 1000,
+    octave_protect: $("#rtOctave")?.value !== "0",
   };
 }
 
@@ -192,6 +202,11 @@ function renderRealtime(status) {
         : "—",
     ],
     ["队列", `${status.queue_depth ?? 0} 块`],
+    [
+      "F0 范围",
+      status.f0_min ? `${status.f0_min}–${status.f0_max} Hz${status.octave_protect ? " · 倍频保护" : ""}` : "—",
+    ],
+    ["输入增益", `${Number(status.input_gain ?? 1).toFixed(2)}×`],
     ["已处理", `${status.chunks ?? 0} 块`],
     ["欠载", status.underruns ?? 0],
     ["溢出丢块", status.overruns ?? 0],

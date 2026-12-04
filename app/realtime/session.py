@@ -15,10 +15,12 @@ from .dsp import (
     DcBlocker,
     HistoryBuffer,
     LevelGate,
+    LoudnessNormalizer,
     Resampler,
     SampleQueue,
     SoftLimiter,
     SolaJoiner,
+    StatefulHighPass,
     WindowPlanner,
 )
 
@@ -93,9 +95,27 @@ class RealtimeSession:
                 max(1, self.config.lookahead_ms - self.config.sola_search_ms),
             ),
         )
-        self.joiner = SolaJoiner(self.sample_rate, fade_ms, self.config.sola_search_ms)
+        self.joiner = SolaJoiner(
+            self.sample_rate,
+            fade_ms,
+            self.config.sola_search_ms,
+            self.config.sola_tilt,
+        )
         self.gate = LevelGate(self.config.gate_db, self.config.gate_hang_ms, self.sample_rate)
         self.limiter = SoftLimiter()
+        # The microphone signal is filtered here, in the capture domain, with
+        # state that survives across blocks: the offline pipeline uses a
+        # zero-phase filtfilt, which cannot be continued across blocks and
+        # therefore produced a transient at every block edge.
+        self.highpass = StatefulHighPass(self.input_rate, 48.0)
+        self.normalizer = (
+            LoudnessNormalizer(
+                self.input_rate,
+                target_dbfs=self.config.target_dbfs,
+            )
+            if self.config.loudness_normalize
+            else None
+        )
         self.resample_in = Resampler(self.input_rate, self.converter.input_sample_rate)
         self.resample_out = Resampler(self.model_sample_rate, self.input_rate)
         self.resample_monitor = Resampler(self.input_rate, self.output_rate)
@@ -221,6 +241,9 @@ class RealtimeSession:
             self.xruns += 1
         mono = np.asarray(indata[:, 0], dtype=np.float32).copy()
         mono = self.dc_blocker.process(mono)
+        mono = self.highpass.process(mono)
+        if self.normalizer is not None:
+            mono = self.normalizer.process(mono)
         self.history.write(mono)
         self.in_level = _rms(mono)
         self._ready.set()
@@ -249,7 +272,7 @@ class RealtimeSession:
             started = time.perf_counter()
             try:
                 if self.gate.update(window):
-                    segment = self._convert(window)
+                    segment = self._convert(window, position)
                     out = self.joiner.join(segment, chunk)
                     out = self.limiter.process(out)
                 else:
@@ -272,9 +295,9 @@ class RealtimeSession:
             position += chunk
         self._ready.clear()
 
-    def _convert(self, window: np.ndarray) -> np.ndarray:
+    def _convert(self, window: np.ndarray, position: int) -> np.ndarray:
         audio = self.resample_in.process(window)
-        converted = self.converter.convert(audio)
+        converted = self.converter.convert(audio, self._frame_offset(position))
         resampled = self.resample_out.process(converted)
         start = self.planner.context
         end = start + self.planner.chunk + self.joiner.fade + self.joiner.search
@@ -282,6 +305,19 @@ class RealtimeSession:
         if segment.size == 0:
             raise RealtimeError("实时窗口为空，请检查模型采样率")
         return segment
+
+    def _frame_offset(self, position: int) -> int:
+        """Absolute feature-frame index of the window, for index smoothing.
+
+        The pipeline pads the window with ``pad_s`` seconds of mirrored audio
+        on the left, so the frame counter starts that much earlier than the
+        real audio does.
+        """
+        scale = self.converter.input_sample_rate / float(self.sample_rate)
+        start = position - self.planner.context - self.planner.chunk
+        frames = int(start * scale) // 320
+        pad_frames = int(self.config.pad_s * self.converter.input_sample_rate) // 320
+        return frames - pad_frames
 
     # ----------------------------------------------------------------- status
     @property
@@ -329,6 +365,12 @@ class RealtimeSession:
             "out_level": round(self.out_level, 5),
             "gate_open": self.gate.open,
             "gate_db": self.gate.level_db,
+            "input_gain": round(self.normalizer.gain, 3) if self.normalizer else 1.0,
+            "f0_min": self.config.f0_min,
+            "f0_max": self.config.f0_max,
+            "octave_protect": self.config.octave_protect,
+            "index_smoothing": self.config.index_smoothing,
+            "pad_ms": round(self.config.pad_s * 1000, 1),
             "monitor_gain": self.config.monitor_gain,
             "f0_method": self.converter.f0_method,
             "model_id": self.converter.loaded.model.id,

@@ -154,6 +154,91 @@ class DcBlocker:
         return out.astype(np.float32)
 
 
+class StatefulHighPass:
+    """Butterworth high-pass whose filter state survives across blocks.
+
+    The offline RVC pipeline removes rumble with ``signal.filtfilt``: zero
+    phase, but non-causal, so every streaming block restarted the filter from
+    zero state and produced a small transient at every block edge. A causal
+    IIR with a carried ``zi`` keeps the response continuous; at 48 Hz the
+    phase error above 200 Hz is negligible for speech.
+    """
+
+    def __init__(self, sample_rate: int, cutoff_hz: float = 48.0, order: int = 4) -> None:
+        nyquist = max(1.0, sample_rate / 2.0)
+        normalized = float(min(max(cutoff_hz / nyquist, 1e-4), 0.99))
+        self._b, self._a = signal.butter(order, normalized, btype="high")
+        self._zi = np.zeros(max(len(self._a), len(self._b)) - 1, dtype=np.complex128)
+
+    def process(self, block: np.ndarray) -> np.ndarray:
+        audio = np.asarray(block, dtype=np.float32).reshape(-1)
+        if audio.size == 0:
+            return audio
+        out, self._zi = signal.lfilter(self._b, self._a, audio, zi=self._zi)
+        return np.real(out).astype(np.float32)
+
+
+class LoudnessNormalizer:
+    """Broadcast-style loudness control on the microphone signal.
+
+    RVC models are trained on peak-normalised material, so a quiet
+    microphone makes the converted voice drift towards a different timbre.
+    Normalising every block on its own would pump the level, therefore the
+    gain is driven by a slow attack/release follower: the signal converges to
+    the target RMS within a few hundred milliseconds and stays there.
+    """
+
+    def __init__(
+        self,
+        sample_rate: int,
+        target_dbfs: float = -20.0,
+        attack_ms: float = 20.0,
+        release_ms: float = 300.0,
+        max_gain: float = 8.0,
+    ) -> None:
+        self.target = float(10.0 ** (target_dbfs / 20.0))
+        self._attack = max(1, int(sample_rate * attack_ms / 1000))
+        self._release = max(1, int(sample_rate * release_ms / 1000))
+        self._max_gain = float(max_gain)
+        self._gain = 1.0
+        self._counter = 0
+        self._peak_ceiling = 0.98
+
+    @property
+    def gain(self) -> float:
+        return self._gain
+
+    def _target_gain(self, block: np.ndarray) -> float:
+        rms = float(np.sqrt(np.mean(block * block) + 1e-12))
+        if rms <= 1e-6:
+            return self._gain
+        gain = self.target / rms
+        peak = float(np.max(np.abs(block))) + 1e-9
+        if peak * gain > self._peak_ceiling:
+            gain = self._peak_ceiling / peak
+        return float(np.clip(gain, 1.0 / self._max_gain, self._max_gain))
+
+    def process(self, block: np.ndarray) -> np.ndarray:
+        audio = np.asarray(block, dtype=np.float32).reshape(-1)
+        if audio.size == 0:
+            return audio
+        wanted = self._target_gain(audio)
+        # One-pole follower per sample keeps the gain continuous inside the
+        # block, so the smoothed waveform has no steps at block borders.
+        alpha = np.linspace(0.0, 1.0, audio.size, dtype=np.float32)
+        if wanted > self._gain:
+            alpha = alpha * (self._attack / audio.size)
+        else:
+            alpha = alpha * (self._release / audio.size)
+        gains = self._gain + (wanted - self._gain) * np.clip(alpha, 0.0, 1.0)
+        self._gain = float(gains[-1])
+        out = audio * gains
+        peak = float(np.max(np.abs(out))) if out.size else 0.0
+        if peak > self._peak_ceiling:
+            out = out * (self._peak_ceiling / peak)
+        return out.astype(np.float32)
+
+
 class LevelGate:
     """RMS gate with hangover: silence never reaches the model.
 
@@ -224,8 +309,13 @@ def equal_power_fade(length: int) -> tuple[np.ndarray, np.ndarray]:
     return ramp.astype(np.float32), (1.0 - ramp).astype(np.float32)
 
 
-def best_alignment(needle: np.ndarray, haystack: np.ndarray, search: int) -> int:
-    """SOLA alignment: offset in ``[0, search]`` maximising normalised xcorr."""
+def best_alignment(needle: np.ndarray, haystack: np.ndarray, search: int, tilt: float = 0.0) -> int:
+    """SOLA alignment: offset in ``[0, search]`` maximising normalised xcorr.
+
+    ``tilt`` adds a small penalty proportional to the offset, so equally good
+    candidates resolve to the smallest shift. Without it the winning offset
+    jumps randomly between blocks, which is audible as wobble.
+    """
     needle = np.asarray(needle, dtype=np.float32).reshape(-1)
     haystack = np.asarray(haystack, dtype=np.float32).reshape(-1)
     size = needle.size
@@ -235,6 +325,9 @@ def best_alignment(needle: np.ndarray, haystack: np.ndarray, search: int) -> int
     windows = np.lib.stride_tricks.sliding_window_view(haystack[: search + size], size)
     denom = np.linalg.norm(windows, axis=1) * (float(np.linalg.norm(needle)) + 1e-9)
     scores = (windows @ needle) / (denom + 1e-9)
+    if tilt:
+        offsets = np.arange(scores.size, dtype=np.float32) / max(1, search)
+        scores = scores - float(tilt) * offsets
     return int(np.argmax(scores))
 
 
@@ -247,9 +340,16 @@ class SolaJoiner:
     length is always exactly ``chunk``, so the timeline never drifts.
     """
 
-    def __init__(self, sample_rate: int, crossfade_ms: int, search_ms: int) -> None:
+    def __init__(
+        self,
+        sample_rate: int,
+        crossfade_ms: int,
+        search_ms: int,
+        tilt: float = 0.02,
+    ) -> None:
         self._fade = max(1, int(round(sample_rate * crossfade_ms / 1000)))
         self._search = max(0, int(round(sample_rate * search_ms / 1000)))
+        self._tilt = float(tilt)
         self._fade_in, self._fade_out = equal_power_fade(self._fade)
         self._carry: np.ndarray | None = None
         self._link: np.ndarray | None = None
@@ -280,7 +380,11 @@ class SolaJoiner:
             self._link = out[-self._fade :].copy()
             self.last_offset = 0
             return out
-        offset = best_alignment(self._link, segment, self._search) if self._search else 0
+        offset = (
+            best_alignment(self._link, segment, self._search, self._tilt)
+            if self._search
+            else 0
+        )
         offset = max(0, min(offset, segment.size - need))
         self.last_offset = offset
         head = segment[offset : offset + self._fade]

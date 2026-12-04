@@ -21,10 +21,18 @@ class RealtimeError(RuntimeError):
 #: because it is past audio that gets converted and thrown away. Canonical
 #: realtime RVC implementations use 250 ms chunks with 2.5 s of context; we
 #: keep context smaller because our decoder only needs ~240 ms of lead-in.
+#:
+#: The look-ahead is what keeps the *future* edge of the window real: the
+#: pipeline pads the right side of the window by ``pad_s`` seconds, and any
+#: padding that is not covered by real look-ahead audio becomes mirrored
+#: (fake) content that leaks into the tail of the emitted chunk. Keeping
+#: ``look-ahead + pad_s >= 240 ms`` covers the decoder's lead-in, and a
+#: look-ahead of ~300 ms pushes the mirrored region completely outside the
+#: receptive field of the emitted samples.
 PRESETS: dict[str, dict[str, int]] = {
-    "low": {"chunk_ms": 200, "context_ms": 600, "lookahead_ms": 48},
-    "balanced": {"chunk_ms": 256, "context_ms": 1000, "lookahead_ms": 64},
-    "stable": {"chunk_ms": 384, "context_ms": 1600, "lookahead_ms": 80},
+    "low": {"chunk_ms": 200, "context_ms": 600, "lookahead_ms": 96},
+    "balanced": {"chunk_ms": 320, "context_ms": 1000, "lookahead_ms": 160},
+    "stable": {"chunk_ms": 384, "context_ms": 1600, "lookahead_ms": 320},
 }
 
 SAMPLE_RATES = (48000, 44100, 32000)
@@ -57,15 +65,16 @@ class RealtimeConfig:
     input_device: int = -1
     output_device: int = -1
     preset: str = "balanced"
-    chunk_ms: int = 256
+    chunk_ms: int = 320
     context_ms: int = 1000
-    lookahead_ms: int = 64
-    crossfade_ms: int = 32
-    sola_search_ms: int = 10
+    lookahead_ms: int = 160
+    crossfade_ms: int = 48
+    sola_search_ms: int = 20
+    sola_tilt: float = 0.02
     sample_rate: int = 48000
     block_ms: int = 20
     queue_chunks: int = 2
-    pad_s: float = 0.10
+    pad_s: float = 0.08
     gate_db: float = -50.0
     gate_hang_ms: int = 200
     monitor_gain: float = 1.0
@@ -74,6 +83,12 @@ class RealtimeConfig:
     protect: float = 0.33
     volume_envelope: float = 1.0
     f0_method: str = "rmvpe"
+    f0_min: int = 55
+    f0_max: int = 1100
+    octave_protect: bool = True
+    index_smoothing: float = 0.35
+    loudness_normalize: bool = True
+    target_dbfs: float = -20.0
     warmup_chunks: int = 1
 
     def __post_init__(self) -> None:
@@ -81,14 +96,24 @@ class RealtimeConfig:
             raise RealtimeError("分块时长必须在 96–600 ms 之间")
         if self.context_ms < 160 or self.context_ms > 3000:
             raise RealtimeError("左上下文必须在 160–3000 ms 之间")
-        if self.lookahead_ms < 0 or self.lookahead_ms > 200:
-            raise RealtimeError("look-ahead 必须在 0–200 ms 之间")
+        if self.lookahead_ms < 0 or self.lookahead_ms > 400:
+            raise RealtimeError("look-ahead 必须在 0–400 ms 之间")
         if self.chunk_ms + self.lookahead_ms > self.context_ms + self.chunk_ms:
             raise RealtimeError("上下文过短")
-        if self.crossfade_ms < 0 or self.crossfade_ms > 80:
-            raise RealtimeError("交叉淡化必须在 0–80 ms 之间")
+        if self.crossfade_ms < 0 or self.crossfade_ms > 120:
+            raise RealtimeError("交叉淡化必须在 0–120 ms 之间")
         if self.sola_search_ms < 0 or self.sola_search_ms > 40:
             raise RealtimeError("SOLA 搜索范围必须在 0–40 ms 之间")
+        if not 0.0 <= self.sola_tilt <= 0.5:
+            raise RealtimeError("SOLA 偏移惩罚必须在 0–0.5 之间")
+        if self.pad_s < 0.0 or self.pad_s > 0.5:
+            raise RealtimeError("填充边距必须在 0–0.5 秒之间")
+        if self.f0_min < 20 or self.f0_max > 2000 or self.f0_min >= self.f0_max:
+            raise RealtimeError("F0 范围不合法")
+        if not 0.0 <= self.index_smoothing <= 0.95:
+            raise RealtimeError("索引平滑必须在 0–0.95 之间")
+        if not -60.0 <= self.target_dbfs <= 0.0:
+            raise RealtimeError("目标响度必须在 -60–0 dBFS 之间")
         if self.sample_rate not in SAMPLE_RATES:
             raise RealtimeError("采样率只支持 48000 / 44100 / 32000")
         if self.block_ms < 5 or self.block_ms > 40:
@@ -132,12 +157,13 @@ class RealtimeConfig:
             chunk_ms=_integer(payload, "chunk_ms", base["chunk_ms"]),
             context_ms=_integer(payload, "context_ms", base["context_ms"]),
             lookahead_ms=_integer(payload, "lookahead_ms", base["lookahead_ms"]),
-            crossfade_ms=_integer(payload, "crossfade_ms", 32),
-            sola_search_ms=_integer(payload, "sola_search_ms", 10),
+            crossfade_ms=_integer(payload, "crossfade_ms", 48),
+            sola_search_ms=_integer(payload, "sola_search_ms", 20),
+            sola_tilt=_number(payload, "sola_tilt", 0.02),
             sample_rate=_integer(payload, "sample_rate", 48000),
             block_ms=_integer(payload, "block_ms", 20),
             queue_chunks=_integer(payload, "queue_chunks", 2),
-            pad_s=_number(payload, "pad_s", 0.10),
+            pad_s=_number(payload, "pad_s", 0.08),
             gate_db=_number(payload, "gate_db", -50.0),
             gate_hang_ms=_integer(payload, "gate_hang_ms", 200),
             monitor_gain=_number(payload, "monitor_gain", 1.0),
@@ -146,6 +172,12 @@ class RealtimeConfig:
             protect=_number(payload, "protect", 0.33),
             volume_envelope=_number(payload, "rms_mix", 1.0),
             f0_method=str(payload.get("f0_method") or "rmvpe"),
+            f0_min=_integer(payload, "f0_min", 55),
+            f0_max=_integer(payload, "f0_max", 1100),
+            octave_protect=bool(payload.get("octave_protect", True)),
+            index_smoothing=_number(payload, "index_smoothing", 0.35),
+            loudness_normalize=bool(payload.get("loudness_normalize", True)),
+            target_dbfs=_number(payload, "target_dbfs", -20.0),
             warmup_chunks=_integer(payload, "warmup_chunks", 1),
         )
 
