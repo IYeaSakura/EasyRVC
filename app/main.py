@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api
+from . import api, retention
 from .api.deps import APP_VERSION, AppState, bind, peek, request_token, unbind
 from .auth import ADMIN_PASSWORD, AuthStore
 from .config import DATA_DIR, WEB_DIR, ensure_directories
@@ -19,6 +21,21 @@ from .jobs import JobManager
 from .logging_setup import LOGGER
 from .relay_node import RelayNode
 from .realtime import RealtimeManager
+
+RETENTION_INTERVAL_S = 600
+
+
+async def _retention_loop(database) -> None:
+    """Sweep at start-up, then every ten minutes."""
+    while True:
+        try:
+            await run_in_threadpool(retention.sweep, database)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOGGER.exception("retention sweep failed")
+        await asyncio.sleep(RETENTION_INTERVAL_S)
+
 
 # Paths a compute node refuses to run by hand while it is relay-driven; the
 # agent carries an internal token that unlocks them.
@@ -44,6 +61,8 @@ def _required_scope(request: Request) -> str:
     if path.startswith("/api/relay") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
     if path == "/api/models/import" or path.startswith("/api/models/assets"):
+        return "admin"
+    if path.startswith("/api/settings") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
     if path.startswith("/api/songs/credentials"):
         return "admin"
@@ -105,9 +124,13 @@ async def lifespan(app: FastAPI):
     )
     bind(state)
     LOGGER.info("EasyRVC ready models=%s", len(engine.status().get("model") or {}) or "—")
+    sweeper = asyncio.create_task(_retention_loop(database))
     try:
         yield
     finally:
+        sweeper.cancel()
+        with suppress(asyncio.CancelledError):
+            await sweeper
         state.realtime.stop()
         manager.shutdown()
         engine.unload()

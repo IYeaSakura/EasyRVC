@@ -16,7 +16,7 @@ import { bindNodeMode, bindRelay, loadRelay } from "./features/relay.js";
 import { bindRealtime } from "./features/realtime.js";
 import { bindResearch, loadRecentSidebar, loadResearch, refreshStats } from "./features/research.js";
 import { bindSeparation } from "./features/separate.js";
-import { bindSettings, refreshSettings } from "./features/settings.js";
+import { bindSettings, loadRetention, refreshSettings } from "./features/settings.js";
 import { bindCredentials, loadCredentials } from "./features/credentials.js";
 import { bindSongs, loadSongHistory, loadSongSources } from "./features/songs.js";
 import { bindSystem, loadDebugLogs, loadSystem } from "./features/system.js";
@@ -28,7 +28,12 @@ function registerTabHooks() {
   onTabEnter("settings", async () => {
     loadRelay(true);
     loadDebugLogs();
-    await Promise.all([loadSongSources(), loadCredentials(), loadAssets({ quiet: true })]);
+    await Promise.all([
+      loadSongSources(),
+      loadCredentials(),
+      loadAssets({ quiet: true }),
+      loadRetention(),
+    ]);
     refreshSettings();
   });
   onTabEnter("tts", loadTtsVoices);

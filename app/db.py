@@ -276,6 +276,12 @@ class Database:
             self._conn.commit()
             return cursor.rowcount
 
+    def delete(self, job_id: str) -> bool:
+        with self._lock:
+            cursor = self._conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+            self._conn.commit()
+            return cursor.rowcount > 0
+
     def delete_all(self) -> None:
         with self._lock:
             self._conn.execute("DELETE FROM jobs")

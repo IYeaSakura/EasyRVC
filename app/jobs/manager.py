@@ -64,6 +64,7 @@ class JobManager:
         self._logs: dict[str, list[dict[str, Any]]] = {}
         self._started: dict[str, float] = {}
         self._log_flushed: dict[str, float] = {}
+        self._last_sweep = 0.0
         self._start_workers()
 
     # ------------------------------------------------------------------ setup
@@ -423,6 +424,20 @@ class JobManager:
             with self._lock:
                 self._cancelled.discard(job_id)
             self._release(job_id)
+            self._sweep_after_job()
+
+    def _sweep_after_job(self) -> None:
+        """Keep the disk inside the retention policy without a timer of its own."""
+        now = time.monotonic()
+        if now - self._last_sweep < 120:
+            return
+        self._last_sweep = now
+        from .. import retention
+
+        try:
+            retention.sweep(self.db)
+        except Exception:  # cleanup must never fail a finished job
+            LOGGER.debug("retention sweep after job failed", exc_info=True)
 
     def _write(self, job_id: str, **fields: Any) -> dict[str, Any] | None:
         """Update a record, tolerating a database closed by a process shutdown."""

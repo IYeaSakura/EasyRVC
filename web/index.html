@@ -13,7 +13,7 @@
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
   <script>try{document.documentElement.dataset.level=localStorage.getItem("easyrvc.uiLevel")==="expert"?"expert":"basic"}catch(e){document.documentElement.dataset.level="basic"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/styles.css?v=12" />
   <link rel="stylesheet" href="/static/theme.css?v=2" />
 </head>
 <body>
@@ -363,7 +363,7 @@
     <section class="tab-panel" id="tab-research">
       <div class="page-head">
         <div><h1>转换记录</h1><p>设备、耗时、RTF、显存与失败原因。</p></div>
-        <div class="page-head-actions"><button class="ghost-btn" id="refreshHistory">刷新</button><a class="download-btn" href="/api/history.csv" download>导出 CSV</a></div>
+        <div class="page-head-actions"><button class="ghost-btn" id="historyDelete" disabled>删除选中</button><button class="ghost-btn" id="historyCleanup" title="按保留策略清理旧记录">立即清理</button><button class="ghost-btn" id="refreshHistory">刷新</button><a class="download-btn" href="/api/history.csv" download>导出 CSV</a></div>
       </div>
       <div class="stat-cards">
         <div class="stat-card"><span>总任务</span><strong id="statTotal">0</strong><small id="statDone">—</small></div>
@@ -377,7 +377,7 @@
       </div>
       <section class="panel history-panel">
         <div class="panel-head"><div>历史</div><div class="history-filters"><select id="filterDevice"><option value="">全部设备</option><option value="gpu">GPU</option><option value="cpu">CPU</option></select><select id="filterStatus"><option value="">全部状态</option><option value="done">成功</option><option value="failed">失败</option><option value="cancelled">取消</option></select></div></div>
-        <div class="table-wrap"><table class="data-table"><thead><tr><th>时间</th><th>设备</th><th>模型</th><th>音频</th><th>耗时</th><th>RTF</th><th>F0</th><th>显存</th><th>状态</th><th></th></tr></thead><tbody id="historyBody"><tr><td colspan="10" class="empty-cell">暂无记录</td></tr></tbody></table></div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th class="check-cell"><input type="checkbox" id="historySelectAll" aria-label="全选" /></th><th>时间</th><th>设备</th><th>模型</th><th>音频</th><th>耗时</th><th>RTF</th><th>F0</th><th>显存</th><th>状态</th><th></th></tr></thead><tbody id="historyBody"><tr><td colspan="11" class="empty-cell">暂无记录</td></tr></tbody></table></div>
       </section>
     </section>
 
@@ -403,6 +403,7 @@
           <button type="button" data-section="songs"><span>取歌音源</span><small>SONG</small></button>
           <button type="button" data-section="relay"><span>中转节点</span><small>RELAY</small></button>
           <button type="button" data-section="system"><span>运行环境</span><small>SYSTEM</small></button>
+          <button type="button" data-section="storage"><span>存储与清理</span><small>STORAGE</small></button>
           <button type="button" data-section="advanced" class="expert-only"><span>接口与调试</span><small>API</small></button>
           <button type="button" data-section="about"><span>关于</span><small>ABOUT</small></button>
         </nav>
@@ -565,6 +566,26 @@
             </section>
           </div>
 
+          <!-- ---------- 存储与清理 ---------- -->
+          <div class="settings-panel" data-settings-panel="storage" hidden>
+            <section class="panel">
+              <div class="panel-head"><div>记录保留</div><span class="panel-note" id="retentionUsage">—</span></div>
+              <div class="settings-body">
+                <p class="muted">转换产物（输入、WAV、MP3、分段）都留在 <code>data/jobs/</code>。超过任一条限制就自动清理，
+                  先删最久远的记录；填 <code>0</code> 表示不限。启动时、任务结束后以及每隔 10 分钟各检查一次。</p>
+                <div class="relay-form">
+                  <div class="mini-field"><label for="retentionDays">最长保存（天）</label><input id="retentionDays" type="number" min="0" step="1" value="7" /></div>
+                  <div class="mini-field"><label for="retentionMaxMb">最大占用（MB）</label><input id="retentionMaxMb" type="number" min="0" step="128" value="1024" /></div>
+                </div>
+                <div class="relay-actions">
+                  <button class="ghost-btn" id="retentionSave">保存并清理</button>
+                  <button class="ghost-btn" id="retentionCleanup">立即清理</button>
+                  <span class="panel-note" id="retentionStatus"></span>
+                </div>
+              </div>
+            </section>
+          </div>
+
           <!-- ---------- 接口与调试 ---------- -->
           <div class="settings-panel" data-settings-panel="advanced" hidden>
             <section class="panel">
@@ -642,6 +663,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=12"></script>
+  <script type="module" src="/static/js/main.js?v=13"></script>
 </body>
 </html>

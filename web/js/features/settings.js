@@ -3,12 +3,14 @@
    面板内容是静态 HTML（这样刷新页面不会丢表单状态），这里只负责：
    切换分区、渲染动态摘要（模型 / 音源 / 运行环境）、把跨页按钮接上。 */
 
+import { api, postJson, putJson, reasonText } from "../core/api.js";
 import { $, $$, escapeHtml } from "../core/dom.js";
+import { toast } from "../core/toast.js";
 import { state } from "../core/state.js";
 import { activateTab } from "../nav.js";
 
 const SECTION_KEY = "easyrvc.settingsSection";
-const SECTIONS = ["start", "models", "songs", "relay", "system", "advanced", "about"];
+const SECTIONS = ["start", "models", "songs", "relay", "system", "storage", "advanced", "about"];
 
 export function openSettingsSection(name, { persist = true } = {}) {
   const target = SECTIONS.includes(name) ? name : "start";
@@ -107,6 +109,68 @@ function renderSongSources() {
     .join("");
 }
 
+/* ------------------------------------------------------------ 保留策略 */
+function mb(bytes) {
+  const value = Number(bytes || 0);
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(0)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function renderRetention(data) {
+  if (!data) return;
+  if ($("#retentionDays")) $("#retentionDays").value = String(data.days ?? 7);
+  if ($("#retentionMaxMb")) $("#retentionMaxMb").value = String(data.max_mb ?? 1024);
+  const usage = $("#retentionUsage");
+  if (usage) usage.textContent = `${data.jobs ?? 0} 条记录 · ${mb(data.bytes)}`;
+}
+
+export async function loadRetention() {
+  try {
+    renderRetention(await api("/api/settings/retention"));
+  } catch (error) {
+    const usage = $("#retentionUsage");
+    if (usage) usage.textContent = reasonText(error, "读取失败");
+  }
+}
+
+async function saveRetention() {
+  const status = $("#retentionStatus");
+  if (status) status.textContent = "保存中…";
+  try {
+    const payload = await putJson("/api/settings/retention", {
+      days: Number($("#retentionDays").value || 0),
+      max_mb: Number($("#retentionMaxMb").value || 0),
+    });
+    renderRetention(payload);
+    const swept = payload.sweep || {};
+    const text = swept.removed
+      ? `已保存，清理 ${swept.removed} 条 · 释放 ${mb(swept.freed_bytes)}`
+      : "已保存，当前没有超出限制的记录";
+    if (status) status.textContent = text;
+    toast(text, "success");
+  } catch (error) {
+    const message = reasonText(error, "保存失败");
+    if (status) status.textContent = message;
+    toast(message, "error");
+  }
+}
+
+async function cleanupNow() {
+  const status = $("#retentionStatus");
+  try {
+    const payload = await postJson("/api/history/cleanup", {});
+    await loadRetention();
+    const text = payload.removed
+      ? `清理 ${payload.removed} 条 · 释放 ${mb(payload.freed_bytes)}`
+      : "没有超出限制的记录";
+    if (status) status.textContent = text;
+    toast(text, "success");
+  } catch (error) {
+    toast(reasonText(error, "清理失败"), "error");
+  }
+}
+
 export function refreshSettings() {
   renderOverview();
   renderModels();
@@ -119,6 +183,8 @@ export function bindSettings() {
     button.addEventListener("click", () => openSettingsSection(button.dataset.section));
   }
   $("#settingsGotoConvert")?.addEventListener("click", () => activateTab("convert"));
+  $("#retentionSave")?.addEventListener("click", saveRetention);
+  $("#retentionCleanup")?.addEventListener("click", cleanupNow);
   for (const id of ["#settingsGotoSongs", "#settingsOpenSongs"]) {
     $(id)?.addEventListener("click", () => activateTab("songs"));
   }
@@ -132,6 +198,7 @@ export function bindSettings() {
   // 系统信息可能在设置页之后才加载完，加载完补一次摘要
   document.addEventListener("easyrvc:system", refreshSettings);
   document.addEventListener("easyrvc:songs", renderSongSources);
+  document.addEventListener("easyrvc:history", loadRetention);
   // 切回新手档时，正停在「接口与调试」的话回到起步，避免看到空面板
   document.addEventListener("easyrvc:level", (event) => {
     if (event.detail?.level === "expert") return;

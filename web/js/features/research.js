@@ -1,6 +1,6 @@
 /* Research console: sidebar recents, stats chart and the history table. */
 
-import { api } from "../core/api.js";
+import { api, postJson } from "../core/api.js";
 import { $, escapeHtml, on } from "../core/dom.js";
 import { fmt, statusLabel } from "../core/format.js";
 import { detailRows } from "../core/logs.js";
@@ -137,13 +137,14 @@ async function loadHistory() {
 function renderHistory(jobs) {
   const body = $("#historyBody");
   if (!jobs.length) {
-    body.innerHTML = `<tr><td colspan="10" class="empty-cell">还没有转换记录</td></tr>`;
+    body.innerHTML = `<tr><td colspan="11" class="empty-cell">还没有转换记录</td></tr>`;
     return;
   }
   body.innerHTML = jobs
     .map((job) => {
       const metrics = job.metrics || {};
       return `<tr data-job="${job.id}">
+        <td class="check-cell"><input type="checkbox" data-pick="${job.id}" aria-label="选择这条记录" /></td>
         <td>${fmt.time(job.created_at)}</td>
         <td><span class="device-chip ${job.device}">${String(job.device).toUpperCase()}</span></td>
         <td>${escapeHtml(job.model_label || "Feiyu")}</td>
@@ -153,13 +154,26 @@ function renderHistory(jobs) {
         <td class="mono">${fmt.sec(metrics.f0_seconds, 2)}</td>
         <td class="mono">${fmt.mb(metrics.peak_vram_mb)}</td>
         <td><span class="status-chip ${job.status}">${statusLabel(job.status)}</span></td>
-        <td><button class="row-action" data-detail="${job.id}">详情 →</button></td>
+        <td class="row-actions"><button class="row-action" data-detail="${job.id}">详情 →</button><button class="row-action is-danger" data-drop="${job.id}">删除</button></td>
       </tr>`;
     })
     .join("");
   body.querySelectorAll("tr").forEach((row) => {
-    row.addEventListener("click", () => openJobDialog(row.dataset.job));
+    row.addEventListener("click", (event) => {
+      if (event.target.closest("[data-pick], [data-drop], [data-detail]")) return;
+      openJobDialog(row.dataset.job);
+    });
   });
+  for (const box of body.querySelectorAll("[data-pick]")) {
+    box.addEventListener("change", syncHistoryActions);
+  }
+  for (const button of body.querySelectorAll("[data-drop]")) {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      deleteOne(button.dataset.drop);
+    });
+  }
+  syncHistoryActions();
 }
 
 async function openJobDialog(jobId) {
@@ -181,7 +195,33 @@ async function openJobDialog(jobId) {
       ["峰值显存", fmt.mb(metrics.peak_vram_mb)],
       ["模型加载", fmt.sec(metrics.model_load_s, 2)],
     ];
+    const inputUrl = job.input_url || `/api/jobs/${job.id}/input`;
+    const outputUrl = job.audio_url || `/api/jobs/${job.id}/audio`;
+    const mp3Url = job.mp3_url || `/api/jobs/${job.id}/audio?format=mp3`;
+    const preview = `
+        <h4>试听</h4>
+        <div class="preview-grid">
+          <div class="preview-card">
+            <div class="preview-head"><strong>原始音频</strong><span>${fmt.sec(job.input_duration, 1)}</span></div>
+            <audio controls preload="metadata" src="${inputUrl}"></audio>
+          </div>
+          <div class="preview-card">
+            <div class="preview-head"><strong>转换结果</strong><span>${
+              job.status === "done" ? fmt.sec(job.input_duration, 1) : statusLabel(job.status)
+            }</span></div>
+            ${
+              job.status === "done"
+                ? `<audio controls preload="metadata" src="${outputUrl}"></audio>
+                   <div class="preview-actions">
+                     <a class="download-btn primary-download" href="${outputUrl}?download=1" download>下载 WAV</a>
+                     <a class="download-btn" href="${mp3Url}" download>MP3</a>
+                   </div>`
+                : `<p class="muted">这次没有可试听的结果。</p>`
+            }
+          </div>
+        </div>`;
     const html = `
+        ${preview}
         <h4>概览</h4>
         <div class="detail-grid">${details.map(([key, value]) => `<div class="detail-item"><span>${escapeHtml(key)}</span><strong>${escapeHtml(value ?? "—")}</strong></div>`).join("")}</div>
         <h4>参数</h4>
@@ -190,7 +230,6 @@ async function openJobDialog(jobId) {
         <div class="job-log">${detailRows(job.logs)}</div>
         <h4>指标</h4>
         <pre>${escapeHtml(JSON.stringify(metrics, null, 2))}</pre>
-        ${job.status === "done" ? `<div style="display:flex;gap:8px;margin-top:14px"><a class="download-btn primary-download" href="/api/jobs/${job.id}/audio">下载 WAV</a><a class="download-btn" href="/api/jobs/${job.id}/audio?format=mp3">MP3</a></div>` : ""}
       `;
     $("#dialogBody").innerHTML = html;
     $("#jobDialog").showModal();
@@ -199,8 +238,86 @@ async function openJobDialog(jobId) {
   }
 }
 
+function selectedIds() {
+  return [...document.querySelectorAll("#historyBody [data-pick]:checked")].map(
+    (box) => box.dataset.pick,
+  );
+}
+
+function syncHistoryActions() {
+  const ids = selectedIds();
+  const button = $("#historyDelete");
+  if (button) {
+    button.disabled = !ids.length;
+    button.textContent = ids.length ? `删除选中（${ids.length}）` : "删除选中";
+  }
+  const all = $("#historySelectAll");
+  const boxes = [...document.querySelectorAll("#historyBody [data-pick]")];
+  if (all) {
+    all.checked = boxes.length > 0 && ids.length === boxes.length;
+    all.indeterminate = ids.length > 0 && ids.length < boxes.length;
+  }
+}
+
+async function deleteSelected() {
+  const ids = selectedIds();
+  if (!ids.length) return;
+  if (!window.confirm(`删除选中的 ${ids.length} 条记录及其音频文件？删除后不可恢复。`)) return;
+  try {
+    const payload = await postJson("/api/history/delete", { ids });
+    const skipped = payload.skipped?.length || 0;
+    toast(
+      `已删除 ${payload.removed} 条，释放 ${(payload.freed_bytes / 1048576).toFixed(1)} MB${
+        skipped ? `，${skipped} 条进行中已跳过` : ""
+      }`,
+      "success",
+    );
+    await loadResearch();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function deleteOne(id) {
+  if (!window.confirm("删除这条记录及其音频文件？删除后不可恢复。")) return;
+  try {
+    await api(`/api/history/${id}`, { method: "DELETE" });
+    toast("已删除", "success");
+    await loadResearch();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function cleanupNow() {
+  try {
+    const payload = await postJson("/api/history/cleanup", {});
+    toast(
+      payload.removed
+        ? `清理了 ${payload.removed} 条，释放 ${(payload.freed_bytes / 1048576).toFixed(1)} MB`
+        : "没有超出保留策略的记录",
+      "success",
+    );
+    await loadResearch();
+    return payload;
+  } catch (error) {
+    toast(error.message, "error");
+    return null;
+  }
+}
+
+export { cleanupNow };
+
 export function bindResearch() {
   on("#refreshHistory", "click", loadResearch);
+  on("#historyDelete", "click", deleteSelected);
+  on("#historyCleanup", "click", cleanupNow);
+  on("#historySelectAll", "change", (event) => {
+    for (const box of document.querySelectorAll("#historyBody [data-pick]")) {
+      box.checked = event.target.checked;
+    }
+    syncHistoryActions();
+  });
   on("#filterDevice", "change", loadHistory);
   on("#filterStatus", "change", loadHistory);
   const dialog = $("#jobDialog");

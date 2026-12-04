@@ -5,10 +5,12 @@ from __future__ import annotations
 import csv
 import io
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 
+from .. import retention
 from ..config import SUPPORTED_EXTENSIONS
 from .deps import db, engine, jobs
 
@@ -167,6 +169,67 @@ def history_csv():
 def clear_history():
     db().delete_all()
     return {"ok": True}
+
+
+@router.delete("/api/history/{job_id}")
+def delete_history(job_id: str):
+    """Remove one record and everything it wrote to disk."""
+    job = db().get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    if job.get("status") in retention.LIVE_STATES:
+        raise HTTPException(status_code=409, detail="任务还在跑，先取消再删除")
+    freed = retention.delete_job(db(), job)
+    return {"ok": True, "id": job_id, "freed_bytes": freed}
+
+
+@router.post("/api/history/delete")
+def delete_history_batch(payload: dict[str, Any]):
+    """Batch delete; in-flight jobs are skipped instead of failing the request."""
+    ids = payload.get("ids")
+    if not isinstance(ids, list) or not ids:
+        raise HTTPException(status_code=422, detail="ids 必须是非空数组")
+    removed: list[str] = []
+    skipped: list[str] = []
+    freed = 0
+    for raw in ids[:500]:
+        job = db().get(str(raw))
+        if job is None or job.get("status") in retention.LIVE_STATES:
+            skipped.append(str(raw))
+            continue
+        freed += retention.delete_job(db(), job)
+        removed.append(str(raw))
+    return {
+        "ok": True,
+        "removed": len(removed),
+        "skipped": skipped,
+        "freed_bytes": freed,
+    }
+
+
+@router.post("/api/history/cleanup")
+def cleanup_history():
+    """Run the retention sweep now (same rules as the automatic one)."""
+    return {"ok": True, **retention.sweep(db())}
+
+
+@router.get("/api/settings/retention")
+def retention_settings():
+    policy = retention.load()
+    return {"ok": True, **policy.as_dict(), **retention.usage(db())}
+
+
+@router.put("/api/settings/retention")
+def retention_settings_update(payload: dict[str, Any]):
+    """Save the limits and sweep immediately so the effect is visible."""
+    try:
+        days = max(0.0, float(payload.get("days", retention.DEFAULT_DAYS)))
+        max_mb = max(0.0, float(payload.get("max_mb", retention.DEFAULT_MAX_MB)))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="天数与大小必须是数字") from exc
+    policy = retention.save(retention.Policy(days=days, max_mb=max_mb))
+    swept = retention.sweep(db(), policy=policy)
+    return {"ok": True, **policy.as_dict(), **retention.usage(db()), "sweep": swept}
 
 
 def _csv_rows(job: dict) -> list[list]:
