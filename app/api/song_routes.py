@@ -113,6 +113,28 @@ def song_credentials_reset():
     return {"ok": True, "fields": songfetch.credentials.reset()}
 
 
+@router.post("/api/songs/credentials/test")
+def song_credentials_test(payload: dict[str, Any]):
+    """Ask the platform whether a cookie still works — nothing is saved.
+
+    Omit ``value`` to test what is currently in effect (saved file, then env
+    var); pass it to test what the form already has typed in.
+    """
+    name = str(payload.get("id") or "").strip()
+    if name not in songfetch.credentials.FIELD_IDS:
+        raise HTTPException(status_code=422, detail="不认识的音源")
+    raw = payload.get("value")
+    value = None if raw is None else str(raw)
+    try:
+        result = songfetch.probe.test(name, value)
+    except KeyError as exc:
+        raise HTTPException(status_code=422, detail="不认识的音源") from exc
+    except Exception as exc:
+        LOGGER.exception("song credential probe failed id=%s", name)
+        raise HTTPException(status_code=500, detail=f"测试失败：{exc}") from exc
+    return {"ok": True, "result": result}
+
+
 @router.get("/api/songs/history")
 def song_history(limit: int = 12):
     """Recent get-song jobs (kept out of the research console)."""

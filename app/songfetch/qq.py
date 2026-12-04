@@ -38,7 +38,7 @@ def song_url(mid: str) -> str:
     return f"https://y.qq.com/n/ryqq/songDetail/{mid}"
 
 
-def _account_uin(jar: dict[str, str]) -> str:
+def account_uin(jar: dict[str, str]) -> str:
     for name in ("uin", "p_uin", "wxuin"):
         digits = "".join(ch for ch in str(jar.get(name) or "") if ch.isdigit())
         if digits:
@@ -148,7 +148,7 @@ class QQSource(Source):
     @staticmethod
     def _vkey(mid: str) -> tuple[str, int]:
         jar = cookie_jar(credentials.value("qq"))
-        uin = _account_uin(jar)
+        uin = account_uin(jar)
         guid = str(random.randint(1_000_000_000, 9_999_999_999))
         body = {
             "req_0": {

@@ -6,7 +6,6 @@
 import { $, $$, escapeHtml } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { activateTab } from "../nav.js";
-import { openCredentials } from "./songs.js";
 
 const SECTION_KEY = "easyrvc.settingsSection";
 const SECTIONS = ["start", "models", "songs", "relay", "system", "advanced", "about"];
@@ -119,7 +118,6 @@ export function bindSettings() {
   for (const button of $$("#settingsNav [data-section]")) {
     button.addEventListener("click", () => openSettingsSection(button.dataset.section));
   }
-  $("#settingsSongCreds")?.addEventListener("click", openCredentials);
   $("#settingsGotoConvert")?.addEventListener("click", () => activateTab("convert"));
   for (const id of ["#settingsGotoSongs", "#settingsOpenSongs"]) {
     $(id)?.addEventListener("click", () => activateTab("songs"));

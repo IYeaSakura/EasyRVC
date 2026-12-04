@@ -38,3 +38,12 @@ export function putJson(url, body, options = {}) {
     ...options,
   });
 }
+
+/** Backend errors are already Chinese; only paper over transport-level noise. */
+export function reasonText(error, fallback) {
+  const message = String(error?.message || "").trim();
+  if (!message || /^not found$/i.test(message) || /^请求失败 \(\d{3}\)$/.test(message)) {
+    return fallback;
+  }
+  return message;
+}

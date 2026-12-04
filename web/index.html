@@ -13,7 +13,7 @@
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
   <script>try{document.documentElement.dataset.level=localStorage.getItem("easyrvc.uiLevel")==="expert"?"expert":"basic"}catch(e){document.documentElement.dataset.level="basic"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
   <link rel="stylesheet" href="/static/theme.css?v=2" />
 </head>
 <body>
@@ -478,15 +478,33 @@
           <!-- ---------- 取歌音源 ---------- -->
           <div class="settings-panel" data-settings-panel="songs" hidden>
             <section class="panel">
-              <div class="panel-head"><div>取歌与登录凭据</div><span class="panel-note" id="settingsSongState">—</span></div>
+              <div class="panel-head"><div>取歌音源</div><span class="panel-note" id="settingsSongState">—</span></div>
               <div class="settings-body">
-                <p class="muted">凭据只保存在本机 <code>data/song_credentials.json</code>，用来取 VIP / 会员曲目；WebUI 保存的值优先于环境变量，清除后回退到 <code>EASYRVC_*</code>。</p>
+                <p class="muted">能不能用取决于本机网络和登录状态：取歌由算力节点直接出网，中转节点只转发任务。</p>
                 <div class="overview-grid" id="settingsSongSources"><p class="muted">正在读取音源…</p></div>
                 <div class="relay-actions">
-                  <button class="ghost-btn" id="settingsSongCreds" type="button">打开登录凭据</button>
                   <button class="ghost-btn" id="settingsOpenSongs" type="button">去取歌</button>
                 </div>
               </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><div>登录凭据</div><span class="panel-note" id="credsSavedNote">只保存在本机</span></div>
+              <form class="creds-form" id="songCredsForm" autocomplete="off" novalidate>
+                <p class="creds-intro">
+                  填一次就能取 VIP / 会员曲目：可以直接粘贴浏览器 DevTools 里复制的
+                  <code>k=v; k2=v2</code>，也可以填 <code>cookies.txt</code> 的路径。
+                  写入本机 <code>data/song_credentials.json</code>，不会上传；留空表示保持原值，
+                  清除后回退到环境变量。填完可以先「测试」，确认 Cookie 还有效再保存。
+                </p>
+                <div class="creds-rows" id="songCredsRows"><p class="muted">正在读取…</p></div>
+                <div class="creds-actions">
+                  <button class="convert-btn compact-btn" id="songCredsSave" type="submit"><span class="convert-btn-main">保存</span></button>
+                  <button class="ghost-btn" id="songCredsTestAll" type="button">测试全部</button>
+                  <button class="ghost-btn" id="songCredsReset" type="button">全部清空</button>
+                  <span class="panel-note" id="songCredsStatus"></span>
+                </div>
+              </form>
             </section>
           </div>
 
@@ -597,26 +615,6 @@
     </form>
   </div>
 
-  <dialog class="modal" id="songCredsModal">
-    <div class="modal-head">
-      <h2>音源登录凭据</h2>
-      <button class="ghost-btn" id="songCredsClose" type="button">关闭</button>
-    </div>
-    <div class="modal-body">
-      <p class="muted creds-intro">
-        凭据只写入本机 <code>data/song_credentials.json</code>，不会上传到任何地方；
-        留空表示不修改，已配置的会显示掩码。可以直接粘贴浏览器里复制的 Cookie，
-        也可以填 <code>cookies.txt</code> 的路径。
-      </p>
-      <div class="creds-grid" id="songCredsFields"></div>
-      <div class="creds-actions">
-        <button class="convert-btn compact-btn" id="songCredsSave" type="button"><span class="convert-btn-main">保存</span></button>
-        <button class="ghost-btn" id="songCredsReset" type="button">全部清空</button>
-        <span class="panel-note" id="songCredsStatus"></span>
-      </div>
-    </div>
-  </dialog>
-
   <dialog class="modal node-task-dialog" id="nodeTaskDialog">
     <div class="modal-head"><div><h2 id="nodeDialogTitle">远端任务</h2></div><button class="ghost-btn" id="nodeDialogClose">关闭</button></div>
     <div class="modal-body">
@@ -633,6 +631,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=9"></script>
+  <script type="module" src="/static/js/main.js?v=10"></script>
 </body>
 </html>

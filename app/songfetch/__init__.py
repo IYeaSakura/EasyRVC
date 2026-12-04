@@ -8,7 +8,7 @@ subclass and registering it in ``registry.default_sources``; the queue, the
 relay protocol and the UI stay untouched.
 """
 
-from . import credentials
+from . import credentials, probe
 from .base import (
     PLATFORMS,
     PLATFORM_LABELS,
@@ -36,6 +36,7 @@ from .service import (
 __all__ = [
     "PLATFORMS",
     "credentials",
+    "probe",
     "PLATFORM_LABELS",
     "Candidate",
     "DownloadTarget",

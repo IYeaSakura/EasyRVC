@@ -1014,12 +1014,42 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .song-source-retry:hover, .song-cred-btn:hover { border-color: var(--teal); color: var(--teal); }
 .song-cred-btn { margin-left: auto; color: var(--teal); }
 
-/* 音源登录凭据（弹窗） */
+/* 音源登录凭据（设置页表单） */
+.creds-form { padding: 2px 16px 16px; }
+.creds-intro { margin: 0 0 4px; color: var(--faint); font-size: 11px; line-height: 1.75; }
 .creds-intro code { color: var(--teal); font-family: var(--mono); font-size: 10px; }
-.creds-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
-.creds-field { min-width: 0; }
-.creds-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.creds-head label { font-size: 12px; font-weight: 600; color: var(--text); }
+.creds-rows { border-top: 1px solid var(--line-soft); }
+.creds-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "label control test"
+    ".     meta    meta"
+    ".     hint    hint"
+    ".     result  result";
+  align-items: center;
+  gap: 4px 10px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.creds-row.is-testing { background: color-mix(in srgb, var(--teal) 4%, transparent); }
+.creds-label { grid-area: label; font-size: 12px; font-weight: 600; color: var(--text); }
+.creds-control { grid-area: control; position: relative; display: flex; }
+.creds-control .text-input { padding-right: 52px; }
+.creds-eye {
+  position: absolute; right: 3px; top: 3px; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 4px; background: none; color: var(--faint);
+  font-family: var(--sans); font-size: 10px; cursor: pointer;
+}
+.creds-eye:hover, .creds-eye.is-on { color: var(--teal); }
+.creds-test { grid-area: test; height: 34px; padding: 0 14px; font-size: 11px; white-space: nowrap; }
+.creds-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.creds-env { color: var(--faint); font-family: var(--mono); font-size: 9px; }
+.creds-result { grid-area: result; margin: 2px 0 0; font-size: 10.5px; line-height: 1.6; word-break: break-word; }
+.creds-result.is-ok { color: var(--green); }
+.creds-result.is-warn { color: var(--amber); }
+.creds-result.is-error { color: var(--red); }
+.creds-result.is-busy { color: var(--faint); }
 .creds-chip {
   padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px;
   color: var(--faint); font-size: 9px; white-space: nowrap;
@@ -1031,14 +1061,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--faint); font-family: var(--sans); font-size: 9px; cursor: pointer;
 }
 .creds-clear:hover { color: var(--red); }
-.creds-hint { margin: 6px 0 0; color: var(--faint); font-size: 10px; line-height: 1.65; }
+.creds-hint { grid-area: hint; margin: 0; color: var(--faint); font-size: 10px; line-height: 1.65; }
 .creds-actions {
-  display: flex; align-items: center; gap: 10px;
-  margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-soft);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft);
 }
 #songCredsStatus { margin-left: auto; }
 @media (max-width: 760px) {
-  .creds-grid { grid-template-columns: 1fr; }
+  .creds-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "label   label"
+      "control control"
+      "meta    test"
+      "hint    hint"
+      "result  result";
+    gap: 6px 10px;
+  }
+  .creds-form { padding: 0 12px 14px; }
+  .creds-eye { top: 3px; }
   .song-cred-btn { margin-left: 0; }
 }
 

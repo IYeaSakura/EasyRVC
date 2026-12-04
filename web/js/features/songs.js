@@ -4,12 +4,13 @@
    API and renders the result. In relay mode the same endpoints are served by
    the relay, which forwards the work to an agent. */
 
-import { api, postJson, putJson } from "../core/api.js";
+import { api, postJson, reasonText } from "../core/api.js";
 import { $, $$, escapeHtml, on } from "../core/dom.js";
 import { fmt } from "../core/format.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { onTabEnter } from "../nav.js";
+import { activateTab, onTabEnter } from "../nav.js";
+import { openSettingsSection } from "./settings.js";
 
 const POLL_MS = 900;
 
@@ -17,15 +18,6 @@ const PLATFORM_KEY = "easyrvc.songSources";
 
 function songs() {
   return state.songs;
-}
-
-/** Backend errors are already Chinese; only paper over transport-level noise. */
-function reasonText(error, fallback) {
-  const message = String(error?.message || "").trim();
-  if (!message || /^not found$/i.test(message) || /^请求失败 \(\d{3}\)$/.test(message)) {
-    return fallback;
-  }
-  return message;
 }
 
 /* ------------------------------------------------------------------ sources */
@@ -376,94 +368,6 @@ async function openSongJob(jobId) {
   }
 }
 
-/* --------------------------------------------------------- credentials */
-function credField(field) {
-  const chip = field.configured
-    ? `<span class="creds-chip ${field.source === "env" ? "is-env" : "is-on"}">${
-        field.source === "env" ? "来自环境变量" : "已保存"
-      }</span>`
-    : `<span class="creds-chip">未配置</span>`;
-  const clear =
-    field.source === "saved"
-      ? `<button type="button" class="creds-clear" data-cred-clear="${field.id}">清除</button>`
-      : "";
-  const type = field.id === "proxy" ? "text" : "password";
-  const placeholder = field.configured ? field.preview : field.placeholder;
-  return `<div class="creds-field">
-    <div class="creds-head"><label for="cred-${field.id}">${escapeHtml(field.label)}</label>${chip}${clear}</div>
-    <input class="text-input" id="cred-${field.id}" data-cred="${field.id}" type="${type}" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(placeholder)}" />
-    <p class="creds-hint">${escapeHtml(field.hint)}</p>
-  </div>`;
-}
-
-async function renderCredentials(fields) {
-  const box = $("#songCredsFields");
-  if (!box) return;
-  if (!fields) {
-    try {
-      const payload = await api("/api/songs/credentials");
-      fields = payload.fields || [];
-    } catch (error) {
-      box.innerHTML = `<p class="creds-hint">读取失败：${escapeHtml(reasonText(error, "接口不可用，请重启服务"))}</p>`;
-      return;
-    }
-  }
-  box.innerHTML = fields.map((field) => credField(field)).join("");
-  box.querySelectorAll("[data-cred-clear]").forEach((button) =>
-    button.addEventListener("click", () => saveCredentials({ [button.dataset.credClear]: "" })),
-  );
-}
-
-export async function openCredentials() {
-  const dialog = $("#songCredsModal");
-  if (!dialog) return;
-  if ($("#songCredsStatus")) $("#songCredsStatus").textContent = "";
-  await renderCredentials();
-  if (!dialog.open) dialog.showModal();
-  // 打开就是为了粘贴 Cookie，光标直接落在第一项
-  $("#songCredsFields input")?.focus();
-}
-
-async function saveCredentials(overrides) {
-  const values = { ...(overrides || {}) };
-  if (!overrides) {
-    $$("#songCredsFields [data-cred]").forEach((input) => {
-      const value = input.value.trim();
-      if (value) values[input.dataset.cred] = value;
-    });
-  }
-  if (!Object.keys(values).length) {
-    toast("填一个 Cookie 或代理地址再保存", "error");
-    return;
-  }
-  const status = $("#songCredsStatus");
-  if (status) status.textContent = "保存中…";
-  try {
-    const payload = await putJson("/api/songs/credentials", values);
-    await renderCredentials(payload.fields);
-    if (status) status.textContent = "已保存";
-    toast("凭据已保存", "success");
-    loadSongSources();
-  } catch (error) {
-    const message = reasonText(error, "保存失败，请确认服务已更新");
-    if (status) status.textContent = message;
-    toast(message, "error");
-  }
-}
-
-async function resetCredentials() {
-  if (!window.confirm("清空所有已保存的音源凭据？环境变量里的配置不受影响。")) return;
-  try {
-    const payload = await api("/api/songs/credentials", { method: "DELETE" });
-    await renderCredentials(payload.fields);
-    if ($("#songCredsStatus")) $("#songCredsStatus").textContent = "已清空";
-    toast("已清空", "success");
-    loadSongSources();
-  } catch (error) {
-    toast(reasonText(error, "清空失败"), "error");
-  }
-}
-
 /* ------------------------------------------------------------------ binding */
 function syncClearButton() {
   const input = $("#songQuery");
@@ -486,19 +390,15 @@ export function bindSongs() {
     input.focus();
   });
   on("#songSourcesRetry", "click", loadSongSources);
-  on("#songCredsBtn", "click", openCredentials);
-  on("#songCredsClose", "click", () => $("#songCredsModal")?.close());
-  on("#songCredsSave", "click", () => saveCredentials());
-  on("#songCredsReset", "click", resetCredentials);
-  const dialog = $("#songCredsModal");
-  if (dialog) {
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-  }
+  on("#songCredsBtn", "click", () => {
+    activateTab("settings");
+    openSettingsSection("songs");
+  });
   on("#songCoverBtn", "click", coverFromSong);
   on("#songHistoryRefresh", "click", loadSongHistory);
   syncClearButton();
+  // 设置页存了新的 Cookie，音源状态里的「已配置 Cookie」要跟着变
+  document.addEventListener("easyrvc:credentials", () => loadSongSources());
   onTabEnter("songs", () => {
     // 搜索是这个页签的入口动作，进来就把光标放好（已有内容时不打断）
     const input = $("#songQuery");
