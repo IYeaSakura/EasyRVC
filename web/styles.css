@@ -1225,3 +1225,29 @@ html[data-level="expert"] .novice-only { display: none !important; }
   .settings-nav button small { display: none; }
   .level-cards { grid-template-columns: 1fr; }
 }
+
+/* ============================== 推荐组件下载 ============================== */
+.asset-list { border-top: 1px solid var(--line-soft); }
+.asset-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 5px 10px;
+  padding: 11px 0; border-bottom: 1px solid var(--line-soft);
+}
+.asset-main { min-width: 0; }
+.asset-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.asset-title strong { font-size: 12px; font-weight: 600; color: var(--text); }
+.asset-chip {
+  padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--faint); font-size: 9px; white-space: nowrap;
+}
+.asset-chip.is-on { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+.asset-chip.is-busy { color: var(--teal); border-color: color-mix(in srgb, var(--teal) 45%, var(--line)); }
+.asset-chip.is-err { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
+.asset-detail { display: block; margin-top: 3px; color: var(--faint); font-size: 10px; line-height: 1.55; }
+.asset-btn { flex: none; height: 28px; padding: 0 12px; font-size: 11px; }
+.asset-btn:disabled { opacity: .45; cursor: not-allowed; }
+.asset-track {
+  grid-column: 1 / -1; height: 4px; border-radius: 2px;
+  background: var(--panel-2); overflow: hidden;
+}
+.asset-track i { display: block; height: 100%; background: var(--teal); transition: width .35s ease; }

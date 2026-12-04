@@ -30,6 +30,8 @@ _NODE_LOCK_PATHS = {
     "/api/songs/search",
     "/api/songs/fetch",
     "/api/models/import",
+    "/api/models/assets/download",
+    "/api/models/assets/cancel",
     "/api/engine/load",
     "/api/engine/unload",
 }
@@ -41,7 +43,7 @@ def _required_scope(request: Request) -> str:
         return "admin"
     if path.startswith("/api/relay") and request.method not in ("GET", "HEAD", "OPTIONS"):
         return "admin"
-    if path == "/api/models/import":
+    if path == "/api/models/import" or path.startswith("/api/models/assets"):
         return "admin"
     if path.startswith("/api/songs/credentials"):
         return "admin"

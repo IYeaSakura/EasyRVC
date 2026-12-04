@@ -7,17 +7,14 @@ Usage:
     python scripts/download_models.py --base
     python scripts/download_models.py --check
 
-The downloader resumes partial files and verifies SHA-256. It also accepts the
-190 MB fairseq checkpoint converted by scripts/convert_contentvec.py, which is
-useful when the 378 MB Hugging Face file cannot be downloaded reliably.
+The manifest lives in ``app/downloads.py`` — the same one the Settings page
+uses — so mirror fixes and sizes stay in sync. Downloads resume partial files
+and verify SHA-256.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -26,74 +23,20 @@ from typing import Iterable
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / "models" / "feiyu"
-BASE = ROOT / "assets" / "base"
-HF = os.environ.get("EASYRVC_HF_ENDPOINT", "https://hf-mirror.com").rstrip("/")
-TORCH_CACHE = Path(
-    os.environ.get("TORCH_HOME", str(ROOT / ".cache" / "torch"))
-) / "hub" / "checkpoints"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-FILES: dict[str, dict] = {
-    "pth": {
-        "path": MODELS / "FeiyuVoice-RVC-v2.pth",
-        "urls": [
-            f"{HF}/Esmerubphire/FeiyuVoice-RVC/resolve/main/FeiyuVoice-RVC-v2.pth",
-            "https://modelscope.cn/models/Esmerubphire/FeiyuVoice-RVC/resolve/master/FeiyuVoice-RVC-v2.pth",
-        ],
-        "size": 55172901,
-        "sha256": "53a0b3aa0482a327e01281a91566a3ffc04ca8dd8c9b1d2d82b4927cfb981445",
-    },
-    "index": {
-        "path": MODELS / "FeiyuVoice-RVC-v1.index",
-        "urls": [
-            f"{HF}/Esmerubphire/FeiyuVoice-RVC/resolve/main/FeiyuVoice-RVC-v1.index",
-            "https://modelscope.cn/models/Esmerubphire/FeiyuVoice-RVC/resolve/master/FeiyuVoice-RVC-v1.index",
-        ],
-        "size": 32004419,
-        "sha256": "3821de84cf7ad3e2be40475ee06c261da03be25b0583e571f568da2658a0732a",
-    },
-    "contentvec": {
-        "path": BASE / "contentvec" / "pytorch_model.bin",
-        "urls": [
-            "https://modelscope.cn/models/baicai1145/usvc-pretrained/resolve/master/contentvec/pytorch_model.bin",
-            f"{HF}/IAHispano/Applio/resolve/main/Resources/embedders/contentvec/pytorch_model.bin",
-        ],
-        "size": 189206647,
-        "sha256": "ffb0dc37941f6ff2b209eb7a90ca6702afb826d4669ffb05afcd54d734854824",
-    },
-    "rmvpe": {
-        "path": BASE / "predictors" / "rmvpe.pt",
-        "urls": [
-            f"{HF}/IAHispano/Applio/resolve/main/Resources/predictors/rmvpe.pt",
-        ],
-        "size": 181184272,
-        "sha256": "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193",
-    },
-    "separator": {
-        "path": TORCH_CACHE / "955717e8-8726e21a.th",
-        "urls": [
-            "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
-        ],
-        "size": 84141911,
-        "sha256": None,
-    },
-}
+from app.downloads import (  # noqa: E402
+    ASSETS_BY_ID,
+    Asset,
+    hf_endpoint,
+    human_bytes as human,
+    sha256_file,
+)
 
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(8 * 1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
-def human(n: float) -> str:
-    for unit in ("B", "KB", "MB", "GB"):
-        if abs(n) < 1024 or unit == "GB":
-            return f"{n:.1f} {unit}"
-        n /= 1024
-    return f"{n:.1f} GB"
+MODEL_KEYS = ("pth", "index")
+BASE_KEYS = ("contentvec", "rmvpe")
+ALL_KEYS = ("pth", "index", "contentvec", "rmvpe", "separator")
 
 
 def _display(path: Path) -> str:
@@ -103,15 +46,15 @@ def _display(path: Path) -> str:
         return str(path)
 
 
-def valid(item: dict) -> bool:
-    path: Path = item["path"]
-    if not path.is_file() or path.stat().st_size != item["size"]:
+def valid(asset: Asset) -> bool:
+    path = asset.path
+    if not path.is_file() or path.stat().st_size != asset.size:
         return False
-    if item.get("sha256") is None:
+    if asset.sha256 is None:
         print(f"  checking {path.name} size ... OK")
         return True
     print(f"  checking {path.name} ...", end="", flush=True)
-    ok = sha256(path) == item["sha256"]
+    ok = sha256_file(path) == asset.sha256
     print(" OK" if ok else " MISMATCH")
     return ok
 
@@ -139,53 +82,56 @@ def _stream(url: str, dest: Path, offset: int, total: int, timeout: int = 90) ->
     return written
 
 
-def download(item: dict, force: bool = False) -> None:
-    path: Path = item["path"]
+def download(asset: Asset, force: bool = False) -> None:
+    path = asset.path
     path.parent.mkdir(parents=True, exist_ok=True)
-    if not force and valid(item):
+    if not force and valid(asset):
         print(f"[OK] {_display(path)}")
         return
     if force:
         path.unlink(missing_ok=True)
     part = path.with_suffix(path.suffix + ".part")
-    if part.exists() and part.stat().st_size > item["size"]:
+    if part.exists() and part.stat().st_size > asset.size:
         part.unlink()
-    print(f"Download {path.name} ({human(item['size'])})")
+    print(f"Download {path.name} ({human(asset.size)})")
     errors: list[str] = []
     for _ in range(2):
-        for url in item["urls"]:
+        for url in asset.urls():
             try:
                 offset = part.stat().st_size if part.exists() else 0
-                while offset < item["size"]:
+                while offset < asset.size:
                     before = offset
-                    offset = _stream(url, part, offset, item["size"])
-                    print(f"\r  {human(offset)} / {human(item['size'])}", end="", flush=True)
+                    offset = _stream(url, part, offset, asset.size)
+                    print(f"\r  {human(offset)} / {human(asset.size)}", end="", flush=True)
                     if offset <= before:
                         raise RuntimeError("no progress")
                 print()
-                if part.stat().st_size != item["size"]:
+                if part.stat().st_size != asset.size:
                     raise RuntimeError(
-                        f"size mismatch: {part.stat().st_size} != {item['size']}"
+                        f"size mismatch: {part.stat().st_size} != {asset.size}"
                     )
-                digest = sha256(part)
-                if digest != item["sha256"]:
-                    raise RuntimeError(f"SHA256 mismatch: {digest}")
+                if asset.sha256:
+                    digest = sha256_file(part)
+                    if digest != asset.sha256:
+                        raise RuntimeError(f"SHA256 mismatch: {digest}")
                 part.replace(path)
                 print(f"[OK] {_display(path)}")
                 return
             except Exception as exc:
                 errors.append(f"{url}: {exc}")
                 print(f"\n  ! {exc}")
-                if part.exists() and part.stat().st_size > item["size"]:
+                if part.exists() and part.stat().st_size > asset.size:
                     part.unlink()
                 time.sleep(2)
-        if part.exists() and part.stat().st_size == item["size"]:
+        if part.exists() and part.stat().st_size == asset.size:
             part.unlink()
     raise SystemExit("download failed:\n" + "\n".join(errors))
 
 
 def write_support_files() -> None:
-    config = BASE / "contentvec" / "config.json"
+    from app.config import BASE_ASSETS
+
+    config = BASE_ASSETS / "contentvec" / "config.json"
     if not config.exists():
         raise SystemExit(
             "missing assets/base/contentvec/config.json; restore it from the repository"
@@ -208,27 +154,27 @@ def main() -> None:
 
     write_support_files()
     if args.model:
-        keys: Iterable[str] = ("pth", "index")
+        keys: Iterable[str] = MODEL_KEYS
     elif args.base:
-        keys = ("contentvec", "rmvpe")
+        keys = BASE_KEYS
     elif args.separator:
         keys = ("separator",)
     else:
-        keys = ("pth", "index", "contentvec", "rmvpe", "separator")
+        keys = ALL_KEYS
 
-    print(f"EasyRVC model downloader | endpoint {HF}")
+    print(f"EasyRVC model downloader | endpoint {hf_endpoint()}")
+    assets = [ASSETS_BY_ID[key] for key in keys]
     if args.check:
         ok = True
-        for key in keys:
-            item = FILES[key]
-            good = valid(item)
-            print(("[OK]   " if good else "[MISS] ") + _display(item["path"]))
+        for asset in assets:
+            good = valid(asset)
+            print(("[OK]   " if good else "[MISS] ") + _display(asset.path))
             ok = ok and good
         raise SystemExit(0 if ok else 1)
 
-    for key in keys:
-        download(FILES[key], force=args.force)
-    print("\nAll assets are ready. Start with scripts\\run.ps1")
+    for asset in assets:
+        download(asset, force=args.force)
+    print("\nAll assets are ready. Start with python main.py")
 
 
 if __name__ == "__main__":

@@ -13,6 +13,8 @@
     python main.py --public --password 你的密码   # 公网模式：登录页 + API 密钥
     python main.py --data-dir D:/easyrvc-data    # 自定义数据目录
 
+缺模型组件时启动器会把浏览器直接开到「设置 → 音色模型」，点一下就能下载。
+
 等价于原来脚本里的::
 
     uvicorn app.main:app --host 127.0.0.1 --port 7860
@@ -31,11 +33,6 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7860
 
-# 少这些权重也能起服务，只是下拉框里没模型；提示一下比直接报错友好。
-MODEL_CHECKS = (
-    ("models/feiyu/FeiyuVoice-RVC-v2.pth", "python scripts/download_models.py --all"),
-    ("assets/base/contentvec/pytorch_model.bin", "python scripts/download_models.py --base"),
-)
 
 
 # ---------------------------------------------------------------- command line
@@ -122,11 +119,20 @@ def missing_dependencies() -> list[str]:
     return [label for module, label in wanted if importlib.util.find_spec(module) is None]
 
 
-def warn_missing_models() -> None:
-    for relative, command in MODEL_CHECKS:
-        if not (ROOT / relative).exists():
-            print(f"[!] 缺少 {relative}，对应模型不会出现在下拉框里。")
-            print(f"    下载：{command}")
+def missing_assets() -> list[str]:
+    """推荐组件清单与 WebUI 共用一份（app/downloads.py）。"""
+    from app.downloads import ASSETS, is_installed
+
+    return [asset.label for asset in ASSETS if not is_installed(asset)]
+
+
+def warn_missing_models() -> list[str]:
+    missing = missing_assets()
+    if missing:
+        print(f"[!] 推荐组件未安装：{'、'.join(missing)}")
+        print("    打开 WebUI → 设置 → 音色模型，点「下载缺失项」即可（约 500 MB，断点续传）。")
+        print("    命令行等价：python scripts/download_models.py --all")
+    return missing
 
 
 def print_banner(host: str, port: int) -> str:
@@ -157,10 +163,11 @@ def main(argv: list[str] | None = None) -> int:
         print("    PyTorch 需按显卡单独装：https://pytorch.org/get-started/locally/")
         return 1
 
-    warn_missing_models()
+    missing = warn_missing_models()
     url = print_banner(args.host, args.port)
     if args.open_browser:
-        webbrowser.open(url)
+        # 缺组件时直接落到设置页，省得用户找「下载」按钮
+        webbrowser.open(f"{url}/#settings" if missing else url)
 
     import uvicorn
 

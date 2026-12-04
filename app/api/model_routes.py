@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
+from .. import downloads
 from ..config import (
     DEFAULT_MODEL_ID,
     MAX_MODEL_BYTES,
@@ -27,6 +28,34 @@ CHUNK = 1024 * 1024
 @router.get("/api/models")
 def list_models():
     return {"models": [state.public() for state in get_models(refresh=False).values()]}
+
+
+# --------------------------------------------------------- downloadable assets
+@router.get("/api/models/assets")
+def list_assets():
+    """Which recommended files are missing, plus live download progress."""
+    return {"ok": True, **downloads.manager().snapshot()}
+
+
+@router.post("/api/models/assets/download")
+def download_assets(payload: dict[str, Any] | None = None):
+    """Queue the recommended assets (or an explicit subset) in the background."""
+    ids = (payload or {}).get("ids")
+    if ids is not None and not isinstance(ids, list):
+        raise HTTPException(status_code=422, detail="ids 必须是数组")
+    try:
+        snapshot = downloads.manager().start([str(item) for item in ids] if ids else None)
+    except KeyError as exc:
+        raise HTTPException(status_code=422, detail=f"未知资源：{exc.args[0]}") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True, **snapshot}
+
+
+@router.post("/api/models/assets/cancel")
+def cancel_assets():
+    """Stop after the current chunk; partial files stay for the next attempt."""
+    return {"ok": True, **downloads.manager().cancel()}
 
 
 @router.post("/api/models/import")

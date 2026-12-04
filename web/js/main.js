@@ -2,6 +2,7 @@
 
 import { state } from "./core/state.js";
 import { bindTabs, onTabEnter } from "./nav.js";
+import { bindAssets, loadAssets } from "./features/assets.js";
 import { bindAuth, loadAuth, showLogin } from "./features/auth.js";
 import {
   bindConvertControls,
@@ -27,7 +28,7 @@ function registerTabHooks() {
   onTabEnter("settings", async () => {
     loadRelay(true);
     loadDebugLogs();
-    await Promise.all([loadSongSources(), loadCredentials()]);
+    await Promise.all([loadSongSources(), loadCredentials(), loadAssets({ quiet: true })]);
     refreshSettings();
   });
   onTabEnter("tts", loadTtsVoices);
@@ -56,6 +57,7 @@ async function init() {
   bindRealtime();
   bindSongs();
   bindCredentials();
+  bindAssets();
   bindSettings();
   initConvertTab();
 

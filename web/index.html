@@ -13,7 +13,7 @@
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
   <script>try{document.documentElement.dataset.level=localStorage.getItem("easyrvc.uiLevel")==="expert"?"expert":"basic"}catch(e){document.documentElement.dataset.level="basic"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
   <link rel="stylesheet" href="/static/theme.css?v=2" />
 </head>
 <body>
@@ -453,6 +453,19 @@
           <!-- ---------- 音色模型 ---------- -->
           <div class="settings-panel" data-settings-panel="models" hidden>
             <section class="panel">
+              <div class="panel-head"><div>推荐组件</div><span class="panel-note" id="assetsNote">检测中…</span></div>
+              <div class="settings-body">
+                <p class="muted">这套权重就是本项目默认在用的：ContentVec 编码器、RMVPE 音高、大肥鱼权重与索引、Demucs 分离模型。缺哪个下哪个，下载后立即生效，不用重启。</p>
+                <div class="asset-list" id="settingsAssets"><p class="muted">正在检查本地文件…</p></div>
+                <div class="relay-actions">
+                  <button class="convert-btn compact-btn" id="assetsDownload" type="button"><span class="convert-btn-main">下载缺失项</span></button>
+                  <button class="ghost-btn" id="assetsCancel" type="button" hidden>取消下载</button>
+                  <span class="panel-note" id="assetsStatus"></span>
+                </div>
+              </div>
+            </section>
+
+            <section class="panel">
               <div class="panel-head"><div>可用模型</div><span class="panel-note" id="settingsModelState">—</span></div>
               <div class="settings-body"><div class="overview-grid" id="settingsModels"><p class="muted">正在读取…</p></div></div>
             </section>
@@ -631,6 +644,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=10"></script>
+  <script type="module" src="/static/js/main.js?v=11"></script>
 </body>
 </html>
