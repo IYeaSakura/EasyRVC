@@ -9,6 +9,7 @@ import { $, $$, escapeHtml, on } from "../core/dom.js";
 import { fmt } from "../core/format.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
+import { onTabEnter } from "../nav.js";
 
 const POLL_MS = 900;
 
@@ -18,39 +19,83 @@ function songs() {
   return state.songs;
 }
 
+/** Backend errors are already Chinese; only paper over transport-level noise. */
+function reasonText(error, fallback) {
+  const message = String(error?.message || "").trim();
+  if (!message || /^not found$/i.test(message) || /^请求失败 \(\d{3}\)$/.test(message)) {
+    return fallback;
+  }
+  return message;
+}
+
 /* ------------------------------------------------------------------ sources */
 export async function loadSongSources() {
   const box = $("#songSources");
+  const hint = $("#songSourceHint");
+  const retry = $("#songSourcesRetry");
+  if (hint) hint.textContent = "检测音源中…";
+  if (retry) retry.hidden = true;
   try {
     const payload = await api("/api/songs/sources");
     const sources = payload.sources || [];
     songs().enabled = Boolean(payload.enabled);
     songs().sources = sources;
     if (box) {
+      const picked = new Set(savedSources(sources));
       box.innerHTML = sources.length
-        ? sources
-            .map(
-              (source) =>
-                `<label class="song-source" title="${escapeHtml(source.note || "")}"><input type="checkbox" value="${escapeHtml(source.id)}"${savedSources(sources).includes(source.id) ? " checked" : ""}${source.enabled === false ? " disabled" : ""}><span>${escapeHtml(source.label || source.id)}</span></label>`,
-            )
-            .join("")
+        ? sources.map((source) => sourceChip(source, picked.has(source.id))).join("")
         : `<span class="empty-note">没有可用的音源</span>`;
       box.querySelectorAll("input[type=checkbox]").forEach((input) =>
-        input.addEventListener("change", persistSources),
+        input.addEventListener("change", () => {
+          syncSourceChip(input);
+          persistSources();
+          updateSourceHint();
+        }),
       );
     }
-    const hint = $("#songSourceHint");
-    if (hint) {
-      hint.textContent = songs().enabled
-        ? sources.map((source) => source.label || source.id).join(" · ")
-        : "取歌已关闭（EASYRVC_SONG_FETCH=0）";
-    }
     if ($("#songSearchBtn")) $("#songSearchBtn").disabled = !songs().enabled;
+    if ($("#songQuery")) $("#songQuery").disabled = !songs().enabled;
+    updateSourceHint();
     return payload;
   } catch (error) {
-    if (box) box.innerHTML = `<span class="empty-note">${escapeHtml(error.message)}</span>`;
+    songs().sources = [];
+    if (box) {
+      box.innerHTML = `<span class="empty-note">音源检测失败：${escapeHtml(
+        reasonText(error, "取歌接口不可用，请确认后端已更新并重启"),
+      )}</span>`;
+    }
+    if (hint) hint.textContent = "音源检测失败";
+    if (retry) retry.hidden = false;
+    if ($("#songSearchBtn")) $("#songSearchBtn").disabled = true;
     return null;
   }
+}
+
+function sourceChip(source, picked) {
+  const off = source.enabled === false;
+  const checked = !off && picked;
+  return `<label class="song-source${off ? " is-off" : ""}${checked ? " is-on" : ""}" title="${escapeHtml(source.note || "")}">
+    <input type="checkbox" value="${escapeHtml(source.id)}"${checked ? " checked" : ""}${off ? " disabled" : ""}>
+    <i aria-hidden="true"></i><span>${escapeHtml(source.label || source.id)}</span>
+  </label>`;
+}
+
+function syncSourceChip(input) {
+  const chip = input.closest(".song-source");
+  if (chip) chip.classList.toggle("is-on", input.checked);
+}
+
+function updateSourceHint() {
+  const hint = $("#songSourceHint");
+  if (!hint) return;
+  if (!songs().enabled) {
+    hint.textContent = "取歌已关闭（EASYRVC_SONG_FETCH=0）";
+    return;
+  }
+  const usable = songs().sources.filter((source) => source.enabled !== false).length;
+  hint.textContent = usable
+    ? `已选 ${selectedSources().length}/${usable} 个音源`
+    : "没有可用的音源";
 }
 
 function savedSources(sources) {
@@ -82,17 +127,25 @@ function selectedSources() {
 
 /* ------------------------------------------------------------------- search */
 export async function searchSongs() {
-  const query = $("#songQuery").value.trim();
+  const input = $("#songQuery");
+  const query = (input?.value || "").trim();
   if (!query) {
     toast("输入歌名、歌手或链接", "error");
+    input?.focus();
+    return;
+  }
+  if (!songs().enabled) {
+    toast("取歌功能已关闭", "error");
     return;
   }
   const button = $("#songSearchBtn");
   button.disabled = true;
-  const label = button.textContent;
-  button.textContent = "搜索中…";
+  const label = $("#songSearchLabel");
+  if (label) label.textContent = "搜索中…";
   songs().query = query;
   $("#songResults").innerHTML = `<div class="empty-note">正在各平台搜索…</div>`;
+  const hint = $("#songResultHint");
+  if (hint) hint.textContent = "";
   try {
     const payload = await postJson("/api/songs/search", {
       query,
@@ -101,11 +154,12 @@ export async function searchSongs() {
     });
     renderSearch(await settleSearch(payload.search));
   } catch (error) {
-    $("#songResults").innerHTML = `<div class="empty-note">${escapeHtml(error.message)}</div>`;
-    toast(error.message, "error");
+    const message = reasonText(error, "搜索失败：取歌接口不可用，请确认后端已更新并重启");
+    $("#songResults").innerHTML = `<div class="empty-note">${escapeHtml(message)}</div>`;
+    toast(message, "error");
   } finally {
-    button.disabled = false;
-    button.textContent = label;
+    button.disabled = !songs().enabled;
+    if (label) label.textContent = "搜索";
   }
 }
 
@@ -122,6 +176,7 @@ async function settleSearch(search) {
 
 function renderSearch(search) {
   const box = $("#songResults");
+  const hint = $("#songResultHint");
   if (!search) {
     box.innerHTML = `<div class="empty-note">搜索没有返回结果</div>`;
     return;
@@ -131,14 +186,18 @@ function renderSearch(search) {
     return;
   }
   if (search.status !== "done") {
-    box.innerHTML = `<div class="empty-note">还在等待算力节点…稍后重试</div>`;
+    box.innerHTML = `<div class="empty-note">算力节点还没空出时间搜索，稍后重试</div>`;
     return;
   }
   const results = search.results || [];
   songs().results = results;
   const failures = Object.entries(search.errors || {});
   if (!results.length) {
-    box.innerHTML = `<div class="empty-note">没有找到结果${failures.length ? `（${failures.map(([id, msg]) => `${escapeHtml(id)}: ${escapeHtml(msg)}`).join("；")}）` : ""}</div>`;
+    const detail = failures.length
+      ? failures.map(([id, msg]) => `${escapeHtml(id)}：${escapeHtml(msg)}`).join("<br>")
+      : "换个关键词、只留一个音源，或者直接粘贴歌曲链接试试";
+    box.innerHTML = `<div class="empty-note"><strong>没有找到结果</strong><br>${detail}</div>`;
+    if (hint) hint.textContent = "0 条";
     return;
   }
   box.innerHTML = results
@@ -156,11 +215,10 @@ function renderSearch(search) {
   box.querySelectorAll(".song-hit").forEach((row) => {
     row.addEventListener("click", () => fetchSong(Number(row.dataset.index)));
   });
-  const hint = $("#songResultHint");
   if (hint) {
     hint.textContent = failures.length
-      ? `${results.length} 个结果；${failures.map(([id]) => id).join("、")} 取流失败`
-      : `${results.length} 个结果`;
+      ? `${results.length} 条 · ${failures.map(([id]) => id).join("、")} 没响应`
+      : `${results.length} 条`;
   }
 }
 
@@ -317,15 +375,35 @@ async function openSongJob(jobId) {
 }
 
 /* ------------------------------------------------------------------ binding */
+function syncClearButton() {
+  const input = $("#songQuery");
+  const clear = $("#songQueryClear");
+  if (clear) clear.hidden = !(input?.value || "").trim();
+}
+
 export function bindSongs() {
   if (!$("#tab-songs")) return;
-  on("#songSearchBtn", "click", searchSongs);
-  on("#songQuery", "keydown", (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      searchSongs();
-    }
+  on("#songSearchForm", "submit", (event) => {
+    event.preventDefault();
+    searchSongs();
   });
+  on("#songQuery", "input", syncClearButton);
+  on("#songQueryClear", "click", () => {
+    const input = $("#songQuery");
+    if (!input) return;
+    input.value = "";
+    syncClearButton();
+    input.focus();
+  });
+  on("#songSourcesRetry", "click", loadSongSources);
   on("#songCoverBtn", "click", coverFromSong);
   on("#songHistoryRefresh", "click", loadSongHistory);
+  syncClearButton();
+  onTabEnter("songs", () => {
+    // 搜索是这个页签的入口动作，进来就把光标放好（已有内容时不打断）
+    const input = $("#songQuery");
+    if (input && !input.disabled && !input.value && document.activeElement !== input) {
+      input.focus({ preventScroll: true });
+    }
+  });
 }

@@ -942,7 +942,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .import-btn { margin-left: 0; }
 
 /* ============================== 取歌 (get-song) ============================== */
-.songs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.songs-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .sub-head { margin-top: 6px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
 .text-input {
   width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line);
@@ -951,34 +951,98 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .text-input:focus { outline: none; border-color: var(--teal); }
 .text-input::placeholder { color: var(--faint); }
-.search-row { display: flex; gap: 8px; padding: 12px 14px 8px; }
-.search-row .text-input { flex: 1; }
-.compact-btn { height: 34px; padding: 0 16px; flex: none; }
-.compact-btn .convert-btn-main { font-size: 12px; }
 
-.song-sources { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 0 14px 10px; }
-.song-source { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; cursor: pointer; }
-.song-source input { accent-color: var(--teal); }
-.song-source input:disabled + span { color: var(--faint); text-decoration: line-through; }
+/* 一条完整的搜索栏：图标 + 输入 + 清空 + 按钮，按钮不再被 margin-left:auto 甩到右边 */
+.song-search {
+  display: flex; align-items: center; gap: 8px;
+  height: 44px; margin: 12px 16px 10px; padding: 0 6px 0 12px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.song-search:focus-within {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 16%, transparent);
+}
+.song-search-icon { flex: none; width: 16px; height: 16px; color: var(--faint); transition: color .15s ease; }
+.song-search:focus-within .song-search-icon { color: var(--teal); }
+.song-search-input {
+  flex: 1 1 auto; min-width: 0; width: auto; height: 100%; margin: 0; padding: 0;
+  border: 0; background: none; color: var(--text);
+  font-family: var(--sans); font-size: 13px; line-height: 1.2;
+  outline: none; appearance: none; -webkit-appearance: none;
+}
+.song-search-input::-webkit-search-cancel-button,
+.song-search-input::-webkit-search-decoration { display: none; }
+.song-search-input::placeholder { color: var(--faint); }
+.song-search-clear {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--line); color: var(--muted);
+  font-size: 13px; line-height: 1; cursor: pointer;
+}
+.song-search-clear:hover { background: var(--line); color: var(--text); }
+.song-search-btn {
+  flex: none; height: 32px; min-width: 76px; padding: 0 16px; margin: 0;
+  border: 0; border-radius: 6px; background: var(--teal); color: #04110f;
+  font-family: var(--sans); font-size: 13px; font-weight: 600; cursor: pointer;
+  box-shadow: none; transition: filter .15s ease, opacity .15s ease;
+}
+.song-search-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.song-search-btn:disabled { opacity: .55; cursor: progress; }
 
-.song-results { max-height: 420px; overflow-y: auto; padding: 0 14px 14px; }
+/* 音源：可点的胶囊，勾选后点亮 */
+.song-source-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 16px 6px; }
+.song-source-label { flex: none; color: var(--faint); font-size: 10px; letter-spacing: .06em; }
+.song-sources { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.song-source {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 11px; border: 1px solid var(--line-soft); border-radius: 999px;
+  background: var(--panel-2); color: var(--muted); font-size: 11px;
+  cursor: pointer; user-select: none;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.song-source i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: background .15s ease, box-shadow .15s ease; }
+.song-source:hover { border-color: var(--line); color: var(--text); }
+.song-source:focus-within { border-color: var(--teal); }
+.song-source.is-on { border-color: color-mix(in srgb, var(--teal) 55%, var(--line)); background: var(--panel); color: var(--text); }
+.song-source.is-on i { background: var(--teal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--teal) 18%, transparent); }
+.song-source.is-off { color: var(--faint); text-decoration: line-through; cursor: not-allowed; opacity: .6; }
+.song-source input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.song-source-retry {
+  flex: none; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px;
+  background: none; color: var(--muted); font-family: var(--sans); font-size: 10px; cursor: pointer;
+}
+.song-source-retry:hover { border-color: var(--teal); color: var(--teal); }
+
+/* 小号按钮：覆盖 .convert-btn 的 min-width / margin-left:auto / 大内边距 */
+.convert-btn.compact-btn {
+  margin-left: 0; min-width: 0; height: 32px; padding: 0 14px;
+  align-items: center; justify-content: center; gap: 0; box-shadow: none;
+}
+.convert-btn.compact-btn .convert-btn-main { font-size: 12px; }
+
+.song-results { max-height: 420px; overflow-y: auto; padding: 0 16px 16px; }
 .song-hit {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  width: 100%; padding: 9px 10px; margin-bottom: 6px; text-align: left;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  width: 100%; padding: 9px 11px; margin-bottom: 6px; text-align: left;
   border: 1px solid var(--line-soft); border-radius: 7px;
   background: var(--panel-2); color: var(--text); cursor: pointer;
+  font-family: var(--sans); transition: border-color .15s ease, background .15s ease;
 }
-.song-hit:hover { border-color: var(--teal); }
+.song-hit:hover { border-color: var(--teal); background: var(--panel); }
+.song-hit:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
 .song-hit-main { min-width: 0; }
 .song-hit-main strong { display: block; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .song-hit-main span { color: var(--faint); font-size: 10px; }
 .song-hit-action { flex: none; color: var(--teal); font-size: 10px; }
+.song-results .empty-note { padding: 22px 10px; line-height: 1.7; }
+.song-results .empty-note strong { color: var(--muted); font-weight: 600; }
+.song-results .empty-note code { font-family: var(--mono); font-size: 9px; color: var(--teal); }
 
-.song-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 14px 0; }
+.song-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px 0; }
 .song-result-head h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
 .song-result-head p { margin: 0; color: var(--muted); font-size: 11px; }
-.song-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 4px; }
-.song-attempts { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 14px 0; }
+.song-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px 4px; }
+.song-attempts { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 16px 0; }
 .song-attempt {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
   border: 1px solid var(--line-soft); border-radius: 20px; font-size: 10px;
@@ -986,7 +1050,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .song-attempt.is-good { color: var(--green); }
 .song-attempt.is-bad { color: var(--red); }
 .song-attempt strong { font-weight: 500; }
-.song-history { padding: 0 14px 14px; }
+.song-history { padding: 0 16px 16px; }
 .song-history-item {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 7px 9px; margin-bottom: 5px; border: 1px solid var(--line-soft);
@@ -996,7 +1060,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .song-history-item strong { font-weight: 600; }
 .song-history-item small { color: var(--faint); font-size: 10px; display: block; }
 #songAudio, #sepInputAudio { width: 100%; }
-#songResult audio { width: calc(100% - 28px); margin: 6px 14px 0; }
+#songResult audio { width: calc(100% - 32px); margin: 6px 16px 0; }
 
 @media (max-width: 980px) {
   .songs-grid { grid-template-columns: 1fr; }

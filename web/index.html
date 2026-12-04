@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
   <link rel="manifest" href="/static/site.webmanifest" />
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("easyrvc.theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){document.documentElement.dataset.theme="light"}</script>
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
   <link rel="stylesheet" href="/static/theme.css?v=1" />
 </head>
 <body>
@@ -261,15 +261,21 @@
       <div class="page-head"><div><h1>取歌</h1><p>从 B 站、网易云、QQ 音乐、酷狗取一首歌或 MV，用 ffmpeg 抽出 44.1k 立体声 WAV，直接拿去翻唱。</p></div></div>
       <div class="songs-grid">
         <section class="panel">
-          <div class="panel-head"><div>搜索</div><span class="panel-note" id="songSourceHint">音源检测中…</span></div>
-          <div class="search-row">
-            <input class="text-input" id="songQuery" type="search" placeholder="歌名 / 歌手 / 或直接粘贴链接" autocomplete="off" />
-            <button class="convert-btn compact-btn" id="songSearchBtn"><span class="convert-btn-main">搜索</span></button>
+          <div class="panel-head"><div>搜索</div><span class="panel-note" id="songSourceHint">检测音源中…</span></div>
+          <form class="song-search" id="songSearchForm" role="search" novalidate>
+            <svg class="song-search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="m15.4 15.4 4.1 4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input class="song-search-input" id="songQuery" type="text" placeholder="歌名 / 歌手，或粘贴 B 站、网易云链接" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="搜索歌曲" />
+            <button class="song-search-clear" id="songQueryClear" type="button" aria-label="清空搜索内容" hidden>×</button>
+            <button class="song-search-btn" id="songSearchBtn" type="submit"><span id="songSearchLabel">搜索</span></button>
+          </form>
+          <div class="song-source-row">
+            <span class="song-source-label">音源</span>
+            <div class="song-sources" id="songSources"></div>
+            <button class="song-source-retry" id="songSourcesRetry" type="button" hidden>重新检测</button>
           </div>
-          <div class="song-sources" id="songSources"></div>
           <div class="control-grid two">
-            <div class="field"><label class="field-label">片段起点（秒）</label><input class="text-input" id="songStart" type="number" min="0" step="1" value="0" /><div class="field-hint">0 表示从开头取。</div></div>
-            <div class="field"><label class="field-label">片段时长（秒）</label><input class="text-input" id="songDuration" type="number" min="0" step="1" value="0" /><div class="field-hint">0 表示整首（受 600 秒上限约束）。</div></div>
+            <div class="field"><label class="field-label" for="songStart">片段起点（秒）</label><input class="text-input" id="songStart" type="number" min="0" step="1" value="0" /><div class="field-hint">0 表示从开头取。</div></div>
+            <div class="field"><label class="field-label" for="songDuration">片段时长（秒）</label><input class="text-input" id="songDuration" type="number" min="0" step="1" value="0" /><div class="field-hint">0 表示整首（受 600 秒上限约束）。</div></div>
           </div>
           <div class="panel-head sub-head"><div>搜索结果</div><span class="panel-note" id="songResultHint"></span></div>
           <div class="song-results" id="songResults"><div class="empty-note">输入歌名后开始搜索</div></div>
@@ -473,6 +479,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script type="module" src="/static/js/main.js?v=4"></script>
+  <script type="module" src="/static/js/main.js?v=5"></script>
 </body>
 </html>
