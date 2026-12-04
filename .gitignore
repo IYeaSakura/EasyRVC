@@ -32,3 +32,6 @@ easyrvc-agent-*/
 easyrvc-upload-*/
 easyrvc-song-*/
 .tmp-test/
+.tmp-*/
+.tmp_*
+pytest-of-*/

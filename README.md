@@ -1,174 +1,190 @@
+<div align="center">
+
+<img src="docs/logo.png" width="96" alt="EasyRVC">
+
 # EasyRVC
 
-**本地 RVC 声音工作台**：声音转换、人声分离、TTS，以及可选的公网 API 与中转节点。
+**A local RVC voice workbench** — voice conversion, vocal separation, song fetching and TTS,
+plus an optional public API and a lightweight public relay.
 
-> GitHub：<https://github.com/IYeaSakura/EasyRVC>
->
-> Gitee 镜像：<https://gitee.com/IYeaSakura/ez-rvc>
->
-> 作者主页：<https://sakurain.net>
+English · [简体中文](README_zh.md)
 
-![EasyRVC 浅色界面](docs/ui.png)
+[GitHub](https://github.com/IYeaSakura/EasyRVC) · [Gitee mirror](https://gitee.com/IYeaSakura/ez-rvc) · [Author](https://sakurain.net)
 
-深色主题可随时切换，偏好保存在浏览器里：
+</div>
 
-![EasyRVC 深色界面](docs/ui-dark.png)
+![EasyRVC light UI](docs/ui.png)
 
-## 目录
+Dark theme is one click away, and the choice is remembered per browser:
 
-- [能力](#能力)
-- [两种远程方案](#两种远程方案)
-- [本地安装](#本地安装)
-- [模型下载](#模型下载)
-- [本地使用](#本地使用)
-- [方案 A：公网 EasyRVC 直接调用](#方案-a公网-easyrvc-直接调用)
-- [方案 B：本地算力节点 + 公网 Relay](#方案-b本地算力节点--公网-relay)
-- [算力节点设置页](#算力节点设置页)
-- [Relay 对外 API](#relay-对外-api)
-- [本地 API](#本地-api)
-- [日志与研究数据](#日志与研究数据)
-- [配置项速查](#配置项速查)
-- [安全清单](#安全清单)
-- [常见问题](#常见问题)
-- [目录结构](#目录结构)
-- [模型与授权](#模型与授权)
+![EasyRVC dark UI](docs/ui-dark.png)
 
-## 能力
+## Contents
 
-| 模式 | 输入 | 处理 |
+- [Features](#features)
+- [Two ways to expose it](#two-ways-to-expose-it)
+- [Install](#install)
+- [Start](#start)
+- [Models](#models)
+- [Import your own model](#import-your-own-model)
+- [Using the WebUI](#using-the-webui)
+- [Option A: public EasyRVC](#option-a-public-easyrvc)
+- [Option B: local node + public relay](#option-b-local-node--public-relay)
+- [Compute-node mode](#compute-node-mode)
+- [HTTP API](#http-api)
+- [Logs and research data](#logs-and-research-data)
+- [Configuration](#configuration)
+- [Security checklist](#security-checklist)
+- [FAQ](#faq)
+- [Tests](#tests)
+- [Project layout](#project-layout)
+- [Models and licensing](#models-and-licensing)
+
+## Features
+
+| Mode | Input | What happens |
 |---|---|---|
-| **声音转换 · 纯人声** | 干声 | RVC → WAV |
-| **声音转换 · 歌曲** | 带 BGM 的歌 | Demucs 分离 → 逐段 RVC → 混回伴奏 |
-| **人声分离** | 歌曲 | 只输出人声 WAV + 伴奏 WAV，不加载 RVC |
-| **取歌** | 歌名 / 歌手 / 链接 | B 站、网易云、QQ 音乐、酷狗搜索下载 → ffmpeg 抽取 44.1k 立体声 WAV |
-| **TTS** | 文本 | Edge TTS / Windows SAPI → RVC 音色转换 |
+| **Voice conversion · dry vocal** | clean vocal | RVC → WAV |
+| **Voice conversion · song** | song with background music | Demucs split → per-segment RVC → mix back with the instrumental |
+| **Vocal separation** | any song | vocals WAV + instrumental WAV, no RVC model loaded |
+| **Get song** | title / artist / URL | search Bilibili, NetEase Cloud, QQ Music, Kugou → ffmpeg extract 44.1 kHz stereo WAV |
+| **TTS** | text | Edge TTS / Windows SAPI → RVC timbre conversion |
 
-其他能力：
+Also:
 
-- GPU / CPU 切换，F0 可单独放 CPU；
-- 长音频默认 **60 秒分段并合并**，也可同时输出分段；
-- 每个模型有推荐参数，手动调整后按模型记忆；
-- A/B 试听、WAV/MP3、分段下载；
-- 任务耗时、RTF、F0/推理拆分、峰值显存、结构化日志；
-- 取歌结果一键「用于翻唱」，不需要重新上传；
-- 取歌失败自动换源重试（如网易云 VIP 曲目 → B 站同曲视频）；
-- 浅色 / 深色主题；
-- 公网登录、API 密钥；
-- 公网 Relay + 本地主动轮询，不需要给本地开入站端口。
+- GPU / CPU switch, with F0 on a separate device;
+- long audio is split into **60 s segments and merged** by default, segment files optional;
+- per-model recommended parameters, remembered per model once you tweak them;
+- A/B preview, WAV/MP3 download, per-segment download;
+- duration, RTF, F0/inference breakdown, peak VRAM and structured logs per job;
+- one click from a fetched song to a cover conversion — no re-upload;
+- automatic source fallback when a stream fails (e.g. a VIP track on NetEase → the same song on Bilibili);
+- per-source login cookies, editable in the WebUI, for member-only tracks;
+- light / dark theme;
+- optional login + API keys for public deployments;
+- optional public relay so a home GPU box never opens an inbound port.
 
-> 实时变声器已从 UI 移除，代码保留为 `TODO(realtime)` 实验代码。默认 `/api/realtime/*` 返回 501，除非设置 `EASYRVC_ENABLE_REALTIME=1`。
+> The realtime voice changer was removed from the UI and kept as `TODO(realtime)` code.
+> `/api/realtime/*` returns 501 unless you set `EASYRVC_ENABLE_REALTIME=1`.
 
-## 两种远程方案
+## Two ways to expose it
 
 ```text
-方案 A：公网直接部署
+Option A — deploy EasyRVC itself on the public host
 
-  API 客户端 / 浏览器
-          │ HTTPS + 登录 / API Key
+  API client / browser
+          │ HTTPS + login / API key
           ▼
-  公网 EasyRVC（GPU 机器）
-  登录页 + /api + 模型 + 音频设备
+  public EasyRVC (the GPU machine)
+  login page + /api + models + audio devices
 
 
-方案 B：本地算力节点 + 公网 Relay（推荐）
+Option B — local compute node behind a public relay (recommended)
 
-  API 客户端
-      │ HTTPS + Relay API Key
+  API client
+      │ HTTPS + relay API key
       ▼
-  公网 Relay（轻量，无模型）
+  public relay (tiny, no models)
       ▲
-      │ 本地 Agent 主动 HTTPS 长轮询（出站）
+      │ the local agent long-polls outbound over HTTPS
       │
-  本地 EasyRVC（GPU 机器，127.0.0.1）
+  local EasyRVC (GPU machine, 127.0.0.1)
 
-  本地无需开放任何入站端口。
+  no inbound port on the local side.
 ```
 
-| 对比 | A 公网 EasyRVC | B 本地 + Relay |
+| | A · public EasyRVC | B · local + relay |
 |---|---|---|
-| 显卡/模型位置 | 公网机器 | 本地 |
-| 公网暴露 | 完整 EasyRVC | 轻量 Relay |
-| 本地入站端口 | 需要 | 不需要 |
-| 登录/密钥 | 内置登录 + 密钥 | Relay API Key |
-| 适合 | 云 GPU 服务器 | 家里/公司 GPU |
+| GPU / models live on | the public host | your own machine |
+| Public surface | the whole app | a small relay |
+| Inbound port on the GPU box | required | not required |
+| Auth | built-in login + API keys | relay API keys |
+| Good for | a cloud GPU box | a home or office GPU |
 
 ---
 
-## 本地安装
+## Install
 
-### 环境
+### Requirements
 
 - Python 3.12
-- PyTorch 2.7–2.11
-- Windows 10/11 或 Linux
-- GPU 可选；CPU 也能跑，但慢
+- PyTorch 2.7 – 2.11
+- Windows 10/11 or Linux
+- a GPU is optional — CPU works, just slower
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .\.venv\Scripts\Activate.ps1
 
-# 根据驱动选择 CUDA 版本；下面以 CUDA 12.8 为例
+# pick the CUDA build that matches your driver; cu128 as an example
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
 
 pip install -r requirements.txt
 ```
 
-如果已有可用的 PyTorch 环境：
+If you already have a working PyTorch environment:
 
-```powershell
-C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe -m venv --system-site-packages .venv
+```bash
+python -m venv --system-site-packages .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-验证：
+Sanity check:
 
-```powershell
-.\.venv\Scripts\python.exe -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```bash
+python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
-### 启动
+## Start
 
-```powershell
-.\scripts\run.ps1 -Open
-# 或
-.\scripts\run.bat
+```bash
+python main.py
 ```
 
-默认地址：<http://127.0.0.1:7860>
+That serves the WebUI **and** the `/api` routes from one process on <http://127.0.0.1:7860>.
 
----
-
-## 模型下载
-
-```powershell
-# 基础模型 + 大肥鱼 + Demucs
-.\.venv\Scripts\python.exe scripts\download_models.py --all
-.\.venv\Scripts\python.exe scripts\download_models.py --check
-
-# 7 个 48 kHz 二次元女声（可选）
-.\.venv\Scripts\python.exe scripts\download_anime_models.py --all
-
-# 自带参数的 40 kHz 模型（可选）
-.\.venv\Scripts\python.exe scripts\download_extra_models.py --all
-```
-
-模型权重不提交到 Git；下载后会出现在 `models/`，刷新页面即可在「音色模型」中选择。
-
----
-
-## 导入自己的模型
-
-打开 **关于 → 模型导入**，填写：
-
-| 字段 | 说明 |
+| Flag | Purpose |
 |---|---|
-| 模型 ID | 2–32 位小写字母、数字、`-`、`_`，例如 `my-voice` |
-| 显示名称 | 转换台/TTS 下拉框显示的名字 |
-| RVC 权重 `.pth` | 必填，RVC v2/v1 均可，导入时读取采样率与版本 |
-| 索引 `.index` | 可选，FAISS 256/768 维 |
-| 描述 / 授权说明 | 本地展示与自己留存 |
+| `--host 0.0.0.0` | listen on all interfaces |
+| `--port 8000` | change the port |
+| `--no-open` | do not open a browser (servers, remote shells) |
+| `--reload` | restart when `app/`, `web/` or `relay/` changes (development) |
+| `--public --password <secret>` | public mode: login page + API keys |
+| `--data-dir <path>` | put SQLite, jobs and logs somewhere else |
 
-导入后会写入：
+`scripts/run.ps1` and `scripts/run.bat` still exist, but they only locate an interpreter and
+call `main.py` — all start-up logic lives in one place.
+
+## Models
+
+```bash
+# base assets + Feiyu + Demucs
+python scripts/download_models.py --all
+python scripts/download_models.py --check
+
+# 7 anime female voices at 48 kHz (optional)
+python scripts/download_anime_models.py --all
+
+# 40 kHz models that ship their own presets (optional)
+python scripts/download_extra_models.py --all
+```
+
+Weights are never committed to git. Once downloaded they show up under `models/` and in the
+**voice model** dropdown after a refresh.
+
+## Import your own model
+
+Open **About → Model import**:
+
+| Field | Notes |
+|---|---|
+| Model ID | 2–32 chars, lowercase letters, digits, `-`, `_`, e.g. `my-voice` |
+| Display name | what the conversion and TTS dropdowns show |
+| RVC weights `.pth` | required; v1 and v2 both work, sample rate is read on import |
+| Index `.index` | optional, FAISS 256/768 dims |
+| Description / license | shown locally, kept for your own records |
+
+Files land in:
 
 ```text
 models/imported/<model-id>/model.pth
@@ -176,173 +192,167 @@ models/imported/<model-id>/model.index
 models/imported/<model-id>/model.json
 ```
 
-导入完成会出现在「音色模型」下拉框。默认参数是 `index 0.30 / protect 0.33 / RMS 1.00`，可手动调整并按模型记忆。
+Defaults are `index 0.30 / protect 0.33 / RMS 1.00`, adjustable and remembered per model.
 
-对应 API：
+Same thing over HTTP:
 
 ```http
 POST /api/models/import
 Content-Type: multipart/form-data
 
 pth=@model.pth
-index=@model.index        # 可选
+index=@model.index        # optional
 model_id=my-voice
-name=我的音色
-description=本地导入
-license=个人非商业
+name=My voice
+description=local import
+license=personal non-commercial
 ```
 
-公网模式下该接口需要 `admin` 权限。
+In public mode this endpoint requires the `admin` scope.
 
-## 本地使用
+## Using the WebUI
 
-### 转换
+### Voice conversion
 
-1. 「声音转换」选择模型、GPU/CPU、F0 设备；
-2. 纯干声选 **纯人声**，整首歌选 **歌曲 · 保留伴奏**；
-3. 长音频默认 **60 秒分段 / 合并为一首**；
-4. 参数默认来自模型的 `recommended`，手动改过会按模型记忆；
-5. 开始转换，完成后在进度区查看日志，在结果区试听/下载。
+1. Pick a model, GPU/CPU and the F0 device;
+2. **Dry vocal** for acapella, **Song · keep instrumental** for a full track;
+3. long audio defaults to **60 s segments / merge into one file**;
+4. parameters start from the model's `recommended` values and are remembered per model;
+5. start it, then watch the structured log and preview the result in place.
 
-### 人声分离
+### Vocal separation
 
-![EasyRVC 人声分离](docs/separation.png)
+![Vocal separation](docs/separation.png)
 
-1. 打开「人声分离」；
-2. 拖入歌曲；
-3. 选择 GPU/CPU；
-4. 完成后分别下载 **人声 WAV** 和 **伴奏 WAV**。
+Drop a song, pick GPU/CPU, and download **vocals WAV** and **instrumental WAV** when it finishes.
+No RVC model is loaded — this only runs Demucs.
 
-这一步不会加载 RVC 模型，只运行 Demucs。
+### Get song
 
-### 取歌
+![Get song](docs/get-song.png)
 
-1. 打开「取歌」；
-2. 输入歌名 / 歌手 / 或直接粘贴链接，回车或点「搜索」；
-3. 勾选音源（B 站 / 网易云 / QQ 音乐 / 酷狗 / 任意链接），默认全选；
-4. 需要片段时填「片段起点」「片段时长」（秒），0 表示从头 / 整首；
-5. 在结果里点某一条 → 节点开始下载并用 ffmpeg 抽取音频；
-6. 完成后可试听、下载 WAV/MP3，或点「用于翻唱」直接进转换队列。
+1. Open **Get song**;
+2. type a title / artist, or paste a link, then press Enter;
+3. tick the sources you want (Bilibili / NetEase / QQ Music / Kugou / any link);
+4. optionally set **clip start** and **clip length** in seconds (`0` = from the start / whole track);
+5. click a result — the node downloads it and extracts audio with ffmpeg;
+6. preview, download WAV/MP3, or hit **Use for cover** to queue a conversion.
 
-要点：
+Notes:
 
-- 取歌在**算力节点**完成；中转节点只把任务转发给 Agent，自己不做网络请求；
-- 搜索结果按标题相似度排序，翻唱 / 伴奏 / 曲谱 / AI 修复等版本会被降权；
-- 取流失败会自动换下一个音源（最多 4 个候选），过程记录在任务日志里；
-- 输出统一为 44.1 kHz 立体声 WAV（RVC 需要），另附 MP3；
-- 网易云 / QQ 音乐的 VIP 曲目可能拿不到直链，此时会自动回退到 B 站；
-- B 站需要 `yt-dlp`，可选配置 `EASYRVC_BILI_COOKIES` 提高成功率；
-- 取歌任务不进「记录」页的统计和 CSV，只在「取歌 → 最近取歌」里保留。
+- fetching runs on the **compute node**; in relay mode the relay only forwards the task to the agent;
+- results are ranked by title similarity — covers, instrumentals, sheet-music videos and
+  "AI restored" uploads are pushed down;
+- a failed stream falls back to the next source (up to 4 candidates), all recorded in the job log;
+- output is always 44.1 kHz stereo WAV (what RVC wants) plus an MP3;
+- NetEase / QQ VIP tracks may not expose a direct URL — the fetch retries on Bilibili;
+- get-song jobs never show up in the record page stats or CSV, only in **Get song → recent**.
+
+#### Login credentials (member-only tracks)
+
+Click **login credentials** next to the search bar to give each platform its own cookie:
+
+| Source | What it fixes |
+|---|---|
+| Bilibili | 412 risk-control, login-only high bitrate streams |
+| QQ Music | VIP / digital-album tracks without a direct URL |
+| NetEase | member bitrate; stale `MUSIC_U` degrades normal tracks too |
+| Kugou | some member-only tracks |
+| Fetch proxy | route the whole fetch pipeline through a proxy |
+
+Two ways to provide it — either is fine:
+
+- paste the `k=v; k2=v2` string copied from the browser devtools;
+- give the path to a `cookies.txt` exported by a browser extension.
+
+Credentials are stored in `data/song_credentials.json`, local only, never uploaded. Saving takes
+effect immediately — no restart. Each row can be cleared individually, or wipe everything to fall
+back to environment variables.
+
+The same knobs exist as environment variables for containers / headless setups:
+`EASYRVC_BILI_COOKIES`, `EASYRVC_QQ_COOKIES`, `EASYRVC_NETEASE_COOKIES`,
+`EASYRVC_KUGOU_COOKIES`, `EASYRVC_SONG_PROXY`. **Values saved in the WebUI win.**
 
 ### TTS
 
-![EasyRVC TTS](docs/tts.png)
+![TTS](docs/tts.png)
 
-边缘 TTS 需要联网；Windows SAPI 完全离线。TTS 生成基础语音后，再走所选模型的 RVC 音色转换。
+Edge TTS needs network access, Windows SAPI is fully offline. The generated speech is then
+converted with the selected RVC model.
 
-### 主题
+### Theme
 
-右上角太阳/月亮按钮切换浅色/深色；首次跟随系统，之后记住选择。
+The sun / moon button in the top bar switches light and dark. It follows the system on first
+visit and remembers your choice afterwards.
 
 ---
 
-## 方案 A：公网 EasyRVC 直接调用
+## Option A: public EasyRVC
 
-适合把 EasyRVC 部署在云 GPU 机器上，让 API 客户端直接调用。
+For a cloud GPU box where API clients call EasyRVC directly.
 
-### 1. 启动公网模式
+### 1. Start in public mode
 
-```powershell
-$env:EASYRVC_PUBLIC="1"
-$env:EASYRVC_ADMIN_PASSWORD="换成一个足够长的随机密码"
-$env:EASYRVC_COOKIE_SECURE="auto"
-.\scripts\run.ps1
+```bash
+EASYRVC_PUBLIC=1 EASYRVC_ADMIN_PASSWORD='a-long-random-password' python main.py
 ```
 
-- `EASYRVC_PUBLIC=1` 且缺少管理员密码时，服务会拒绝启动；
-- `EASYRVC_COOKIE_SECURE=auto`：HTTPS 下自动启用 Secure cookie；
-- 建议只监听 `127.0.0.1`，由 Caddy/Nginx 终止 HTTPS。
+- with `EASYRVC_PUBLIC=1` and no admin password the service refuses to start;
+- `EASYRVC_COOKIE_SECURE=auto` (the default) enables Secure cookies behind HTTPS;
+- keep it bound to `127.0.0.1` and let Caddy/Nginx terminate TLS.
 
-### 2. 登录与 API 密钥
+### 2. Login and API keys
 
-浏览器打开首页会显示登录页。登录后：
+Opening the page shows a login screen. After logging in: **About → API keys → create**.
 
-**关于 → API 密钥 → 生成密钥**
+A key is shown once, in the form `ezrvc_xxxxxxxxx`. Or from the CLI:
 
-密钥只在生成时显示一次，格式：
-
-```text
-ezrvc_xxxxxxxxxxxxxxxxx
+```bash
+python scripts/create_api_key.py --name my-script --scopes read,convert
 ```
 
-也可以命令行生成：
-
-```powershell
-.\.venv\Scripts\python.exe scripts\create_api_key.py --name my-script --scopes read,convert
-```
-
-权限：
-
-| Scope | 能力 |
+| Scope | Allows |
 |---|---|
-| `read` | 状态、模型、任务、历史、下载 |
-| `convert` | 转换、TTS、人声分离、取消任务 |
-| `admin` | 管理密钥；自动拥有全部权限 |
+| `read` | status, models, jobs, history, downloads |
+| `convert` | conversion, TTS, separation, cancel |
+| `admin` | key management; implies everything |
 
-### 3. 客户端认证
+### 3. Authenticate
 
 ```http
 Authorization: Bearer ezrvc_xxxxxxxxx
 ```
 
-或：
+or:
 
 ```http
 X-API-Key: ezrvc_xxxxxxxxx
 ```
 
-浏览器登录使用 HttpOnly session cookie；脚本/服务建议用 API Key。
+Browsers use an HttpOnly session cookie; scripts should use an API key.
 
-### 4. 调用示例
+### 4. Examples
 
 ```bash
 export EASYRVC_KEY="ezrvc_xxx"
 
-curl -H "Authorization: Bearer $EASYRVC_KEY" \
-  https://voice.example.com/api/system
+curl -H "Authorization: Bearer $EASYRVC_KEY" https://voice.example.com/api/system
 
 curl -H "Authorization: Bearer $EASYRVC_KEY" \
-  -F "file=@song.mp3" \
-  -F "model_id=feiyu" \
-  -F "device=gpu" \
-  -F "keep_accompaniment=true" \
+  -F "file=@song.mp3" -F "model_id=feiyu" -F "device=gpu" -F "keep_accompaniment=true" \
   https://voice.example.com/api/convert
+
+curl -H "Authorization: Bearer $EASYRVC_KEY" https://voice.example.com/api/jobs/JOB_ID
+curl -H "Authorization: Bearer $EASYRVC_KEY" -o result.wav https://voice.example.com/api/jobs/JOB_ID/audio
 ```
 
-返回 job 后轮询：
-
-```bash
-curl -H "Authorization: Bearer $EASYRVC_KEY" \
-  https://voice.example.com/api/jobs/JOB_ID
-```
-
-完成后下载：
-
-```bash
-curl -H "Authorization: Bearer $EASYRVC_KEY" \
-  -o result.wav \
-  https://voice.example.com/api/jobs/JOB_ID/audio
-```
-
-### 5. Caddy 反向代理
+### 5. Reverse proxy
 
 ```caddyfile
 voice.example.com {
     reverse_proxy 127.0.0.1:7860
 }
 ```
-
-Nginx：
 
 ```nginx
 server {
@@ -359,94 +369,33 @@ server {
 }
 ```
 
-代理没有传 `X-Forwarded-Proto` 时，显式设置：
+If your proxy does not send `X-Forwarded-Proto`, set `EASYRVC_COOKIE_SECURE=1` explicitly.
 
-```powershell
-$env:EASYRVC_COOKIE_SECURE="1"
-```
+## Option B: local node + public relay
 
-### 6. WebUI 的全部 API
-
-公网模式与本地模式路由一致，只是 `/api/*` 外层加了认证：
-
-```text
-POST /api/convert
-POST /api/separate
-POST /api/tts
-GET  /api/jobs/{id}
-GET  /api/jobs/{id}/audio
-GET  /api/jobs/{id}/audio?format=mp3
-GET  /api/jobs/{id}/segments/{index}/audio
-GET  /api/jobs/{id}/stems/{name}
-GET  /api/jobs/{id}/logs
-POST /api/jobs/{id}/cancel
-GET  /api/system
-GET  /api/models
-GET  /api/history
-GET  /api/history.csv
-GET  /api/auth/status
-POST /api/auth/login
-POST /api/auth/logout
-GET  /api/auth/keys
-POST /api/auth/keys
-DELETE /api/auth/keys/{id}
-```
-
-实时变声的 `/api/realtime/*` 默认关闭，见文首说明。
-
----
-
-## 方案 B：本地算力节点 + 公网 Relay
-
-这是推荐的个人部署方式：公网只暴露一个轻量 Relay，显卡和模型留在本地。
-
-### 1. 公网 Relay 机器
-
-Relay 只需要 Python + FastAPI，不需要 PyTorch、模型或显卡。
+The recommended personal setup: only a small relay is exposed, the GPU and models stay home.
 
 ```bash
-git clone https://github.com/IYeaSakura/EasyRVC.git
-cd EasyRVC
-
-python3.12 -m venv .venv
-source .venv/bin/activate
+# relay host
+git clone https://github.com/IYeaSakura/EasyRVC.git && cd EasyRVC
+python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-relay.txt
-```
 
-生成两把密钥：
+python scripts/relay_keys.py          # prints RELAY_API_KEYS / RELAY_AGENT_TOKEN
 
-```bash
-python scripts/relay_keys.py
-```
-
-输出示例：
-
-```text
-RELAY_API_KEYS=relay_xxx
-RELAY_AGENT_TOKEN=agent_xxx
-```
-
-启动：
-
-```bash
-export RELAY_API_KEYS="relay_xxx"
-export RELAY_AGENT_TOKEN="agent_xxx"
-export RELAY_PUBLIC_URL="https://relay.example.com"
-export RELAY_DATA="./data/relay"
-
+RELAY_API_KEYS=relay_xxx RELAY_AGENT_TOKEN=agent_xxx \
+RELAY_PUBLIC_URL=https://relay.example.com \
 python -m uvicorn relay.server:app --host 0.0.0.0 --port 8080
 ```
 
-Windows：
+Docker instead of Python:
 
-```powershell
-$env:RELAY_API_KEYS="relay_xxx"
-$env:RELAY_AGENT_TOKEN="agent_xxx"
-$env:RELAY_PUBLIC_URL="https://relay.example.com"
-.\scripts\run_relay.ps1
+```bash
+cp docker-compose.relay.yml docker-compose.yml   # then edit the two keys
+docker compose up -d --build
 ```
 
-数据目录：
+Relay data lives in `RELAY_DATA`:
 
 ```text
 data/relay/relay.db
@@ -456,40 +405,7 @@ data/relay/jobs/<job-id>/output.mp3
 data/relay/jobs/<job-id>/stem-*.wav
 ```
 
-### 2. Relay 的 HTTPS
-
-Caddy：
-
-```caddyfile
-relay.example.com {
-    reverse_proxy 127.0.0.1:8080
-    request_body {
-        max_size 100MB
-    }
-}
-```
-
-Nginx：
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name relay.example.com;
-    client_max_body_size 100m;
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
-
-防火墙只开放 `443`；`8080` 只监听本机或内网。
-
-### 3. Linux systemd（Relay）
-
-`/etc/systemd/system/easyrvc-relay.service`：
+systemd unit (`/etc/systemd/system/easyrvc-relay.service`):
 
 ```ini
 [Unit]
@@ -511,142 +427,37 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now easyrvc-relay
-sudo systemctl status easyrvc-relay
-```
+Only `443` is opened publicly; `8080` stays on localhost or the private network.
 
-### 4. Relay 保持轻量
+### Connect the local node
 
-Relay 不需要 EasyRVC 的 WebUI、PyTorch、模型、Demucs 或音频设备。镜像只包含：
-
-```text
-relay/server.py
-relay/config.py
-relay/store.py
-requirements-relay.txt
-```
-
-使用 Docker（推荐，公网机器无需装 Python）：
+Install EasyRVC as usual, then either
 
 ```bash
-cp docker-compose.relay.yml docker-compose.yml
-# 修改 relay 的 RELAY_API_KEYS / RELAY_AGENT_TOKEN
-docker compose up -d --build
+RELAY_URL=https://relay.example.com RELAY_AGENT_TOKEN=agent_xxx \
+EASYRVC_URL=http://127.0.0.1:7860 python -m relay.agent
 ```
 
-或手动：
+or, more comfortably, fill in **About → Relay node** in the WebUI:
 
-```bash
-docker build -f Dockerfile.relay -t easyrvc-relay .
-docker run -d --name easyrvc-relay \
-  -p 127.0.0.1:8080:8080 \
-  -v easyrvc-relay-data:/data \
-  -e RELAY_API_KEYS=relay_xxx \
-  -e RELAY_AGENT_TOKEN=agent_xxx \
-  easyrvc-relay
-```
-
-- 镜像基于 `python:3.12-slim`，装 `fastapi + uvicorn + multipart`；
-- 只暴露任务/文件转发接口；
-- 不需要 GPU；
-- 公网只需 Caddy/Nginx 终止 HTTPS，8080 保持本机监听。
-
-详细说明：[relay/README.md](relay/README.md)
-
-### 5. 本地算力节点
-
-本地照常安装 EasyRVC、下载模型、启动：
-
-```powershell
-.\scripts\run.ps1
-```
-
-然后打开 **关于 → 中转节点**，填写：
-
-| 字段 | 示例 | 说明 |
+| Field | Example | Notes |
 |---|---|---|
-| **Relay 地址** | `https://relay.example.com` 或 `http://1.2.3.4:8080` | 只需域名或 IP:端口，不要带 `/api` |
-| **Agent Token** | `agent_xxx` | Relay 的 `RELAY_AGENT_TOKEN` |
-| **Agent ID** | `local-gpu` | 多台算力节点时保证唯一 |
-| **显示名称** | `本地 3060` | Relay 状态里显示 |
-| **本地 EasyRVC 地址** | `http://127.0.0.1:7860` | 本地服务端口；可点“使用当前页面地址” |
-| **本地 API Key** | `ezrvc_xxx` | 仅当本地也开启 `EASYRVC_PUBLIC=1` 时填写 |
-| **保存后自动启动 Agent** | 勾选 | 下次启动 EasyRVC 自动轮询 |
-| **算力节点模式** | 勾选 | 锁定本地手动操作，只显示节点状态 / 当前任务 / 进度 / 最近任务 |
+| Relay URL | `https://relay.example.com` | host or IP:port, no `/api` |
+| Agent token | `agent_xxx` | the relay's `RELAY_AGENT_TOKEN` |
+| Agent ID | `local-gpu` | unique per compute node |
+| Display name | `local 3060` | shown in relay status |
+| Local EasyRVC URL | `http://127.0.0.1:7860` | “use current page” fills it in |
+| Local API key | `ezrvc_xxx` | only when the local app is also public |
+| Auto-start agent | checkbox | the agent comes back on next launch |
+| Compute-node mode | checkbox | locks manual use, shows only node status |
 
-按钮：
+Buttons: **Save** (writes `data/relay_node.json`), **Test connection** (health check + one
+registration, reports latency and model count), **Start / Stop** (controls the agent
+subprocess). The agent is a child process of EasyRVC and only makes outbound HTTPS calls.
 
-- **保存**：写入 `data/relay_node.json`；勾选自动启动会立即检查本地 `/api/health` 并启动 Agent；
-- **测试连接**：先保存，再检查本地 `/api/health` 并向 Relay 注册一次，显示延迟和上报模型数；
-- **启动 / 停止**：手动控制本地 Agent 子进程；
-- 下方显示 Agent 日志末尾和错误信息。
+### Relay protocol
 
-Agent 是 EasyRVC 启动的 **子进程**，通过出站 HTTPS 访问 Relay；不会在本地打开公网端口。
-
-### 6. 命令行方式（可选）
-
-不使用设置页时，也可以单独运行：
-
-```powershell
-$env:RELAY_URL="https://relay.example.com"
-$env:RELAY_AGENT_TOKEN="agent_xxx"
-.\.venv\Scripts\python.exe -m relay.agent --relay $env:RELAY_URL --token $env:RELAY_AGENT_TOKEN
-```
-
-或：
-
-```powershell
-.\scripts\run_agent.ps1
-```
-
-### 7. 用 Relay 的 API 调用
-
-Relay 的客户端 API 与 EasyRVC 基本一致：
-
-```bash
-export RELAY_KEY="relay_xxx"
-
-curl -H "Authorization: Bearer $RELAY_KEY" \
-  -F "file=@song.mp3" \
-  -F "model_id=feiyu" \
-  https://relay.example.com/api/convert
-```
-
-TTS：
-
-```bash
-curl -H "Authorization: Bearer $RELAY_KEY" \
-  -F "text=你好，今天也辛苦啦。" \
-  -F "tts_engine=auto" \
-  -F "model_id=nahida" \
-  https://relay.example.com/api/tts
-```
-
-人声分离：
-
-```bash
-curl -H "Authorization: Bearer $RELAY_KEY" \
-  -F "file=@song.mp3" \
-  -F "device=gpu" \
-  https://relay.example.com/api/separate
-```
-
-轮询任务和下载：
-
-```bash
-curl -H "Authorization: Bearer $RELAY_KEY" \
-  https://relay.example.com/api/jobs/JOB_ID
-
-curl -H "Authorization: Bearer $RELAY_KEY" \
-  -o result.wav \
-  https://relay.example.com/api/jobs/JOB_ID/audio
-```
-
-### 8. Relay 协议
-
-Agent → Relay：
+Agent → relay:
 
 ```text
 POST /agent/register
@@ -654,106 +465,83 @@ GET  /agent/poll?wait=20
 GET  /agent/jobs/{id}/input
 POST /agent/jobs/{id}/heartbeat
 POST /agent/jobs/{id}/progress
+POST /agent/jobs/{id}/result      # JSON answers, used by song_search
 POST /agent/jobs/{id}/complete
 POST /agent/jobs/{id}/fail
 ```
-
-Agent Token 放在：
 
 ```http
 X-Agent-Token: agent_xxx
 X-Agent-Id: local-gpu
 ```
 
-客户端 → Relay：
+Client → relay:
 
 ```text
 POST /api/convert
 POST /api/separate
 POST /api/tts
+POST /api/jobs/{id}/convert
 GET  /api/jobs/{id}
 GET  /api/jobs/{id}/audio
-GET  /api/jobs/{id}/segments/{index}
+GET  /api/jobs/{id}/segments/{index}/audio
 GET  /api/jobs/{id}/stems/{name}
 POST /api/jobs/{id}/cancel
+GET  /api/songs/sources
+POST /api/songs/search
+GET  /api/songs/search/{id}
+POST /api/songs/fetch
+GET  /api/songs/history
 GET  /api/system
+GET  /api/system/songs
 GET  /api/models
 GET  /api/history
 GET  /api/stats
 ```
 
-Relay API Key 放在：
-
 ```http
 Authorization: Bearer relay_xxx
 ```
 
-### 9. 断线、重试与取消
+Get-song over the relay uses the same queue as conversions, with two job kinds:
 
-- Agent 领取任务后每 **20 秒**上报一次心跳（下载输入、推理、上传结果期间都不中断）；
-- 超过 `RELAY_AGENT_STALE_S`（默认 **120 秒**）没有心跳，`claimed` 或 `running` 的任务都会自动回到 `queued`，由下一个空闲 Agent 领取；
-- 任务被重新分配后，原 Agent 的进度/完成请求会收到 HTTP 409，本地任务同时被取消，避免继续占用显卡；
-- 客户端取消后，Agent 的完成请求同样会被拒绝（409）；
-- `POST /agent/jobs/{id}/complete` 受 `RELAY_MAX_RESULT_MB` 限制，超限返回 413 并删除半截文件；
-- Relay 数据在 `RELAY_DATA`，迁移时复制整个目录即可。
+| Kind | Runs on | Result channel |
+|---|---|---|
+| `song_search` | the compute node queries the platforms | `POST /agent/jobs/{id}/result` (JSON) |
+| `song_fetch` | the compute node downloads + runs ffmpeg | `POST /agent/jobs/{id}/complete` (files) |
 
-### 10. Relay 公网密钥管理
+A public request cannot hang forever, so search is two-phase: `POST /api/songs/search` waits at most
+`RELAY_SEARCH_WAIT_S` (15 s) for an agent, otherwise it returns `{"search":{"id":"…","status":"pending"}}`
+and the client polls `GET /api/songs/search/{id}`. Search answers are transient and purged after
+`RELAY_SEARCH_TTL_S` (1800 s). `song_*` jobs are excluded from `/api/history`, `/api/stats` and the CSV.
 
-当前 Relay 的客户端密钥来自环境变量 `RELAY_API_KEYS`，适合个人/小团队：
+### Disconnects and cancellation
 
-```text
-RELAY_API_KEYS=relay_key_1,relay_key_2
-```
+- the agent sends a heartbeat every **20 s**, including while downloading input, running inference and uploading;
+- after `RELAY_AGENT_STALE_S` (default **120 s**) without a heartbeat, `claimed` and `running` jobs go back to `queued`;
+- once a job is reassigned, the old agent's progress/complete calls get HTTP 409 and its local job is cancelled;
+- after a client cancels, the agent's completion is rejected the same way;
+- `POST /agent/jobs/{id}/complete` is capped by `RELAY_MAX_RESULT_MB`; over the cap returns 413 and deletes the partial file;
+- migrating a relay means copying `RELAY_DATA`.
 
-需要多租户、配额、Web 管理时，建议在 Relay 前加一层 API 网关，或后续扩展 Relay 的密钥表。
+## Compute-node mode
 
----
+![Compute node](docs/node.png)
 
-## 算力节点模式
+Tick **compute-node mode** in the settings page and the WebUI becomes a dedicated node panel:
 
-![EasyRVC compute node](docs/node.png)
+- conversion, TTS, separation and history are hidden;
+- it shows relay connectivity, agent heartbeat, queue, the current remote job with progress, logs and recent jobs;
+- recent jobs can be previewed and downloaded;
+- manual calls to conversion/TTS/separation/model-import are rejected with HTTP 423 — only the
+  built-in agent, carrying an internal token, may run them;
+- “leave node mode” restores the normal UI.
 
-设置页勾选 **算力节点模式** 并保存后，WebUI 会切换成专用的节点面板：
+Handy when the machine is handed over to remote scheduling and you do not want accidents.
 
-- 隐藏转换、TTS、分离、历史等手动操作；
-- 只显示 Relay 连接、Agent 心跳、队列、当前远端任务、转换/上传进度、日志和最近任务；
-- 最近任务可点开试听、下载 WAV/MP3、查看该本地任务日志；
-- 手动调用转换/TTS/分离/模型导入等本地接口会被拒绝（HTTP 423），只有内置 Agent 携带内部令牌可以执行；
-- 顶部提供“退出节点模式”，退出后恢复正常 WebUI。
+## HTTP API
 
-适合把机器交给远端调度时使用，避免误操作。
-
-## 算力节点设置页
-
-本地 EasyRVC 的 **关于 → 中转节点** 就是算力节点的通信设置页。它解决的是“我不想改环境变量、不想手写 agent 命令”的问题。
-
-保存后配置文件：
-
-```text
-data/relay_node.json
-```
-
-Agent 日志：
-
-```text
-data/relay-agent.log
-```
-
-设置页会显示：
-
-- Relay 地址（域名或 IP:端口）
-- Token 是否已保存（不会回显明文）
-- Agent 是否运行、PID
-- 最近一次错误
-- 最近 18 行 Agent 日志
-
-保存后如果勾选自动启动，EasyRVC 下次启动会自动拉起 Agent；手动「停止」会关闭自动启动标记。
-
----
-
-## 本地 API
-
-### 转换
+### Conversion
 
 ```http
 POST /api/convert
@@ -776,9 +564,11 @@ accompaniment_gain_db=0
 model_id=feiyu
 ```
 
-默认分段是 **60 秒 / merge**。`merge` 只输出合并后的整首；`separate` 在整首之外再写出每段文件（`metrics.segment_files` / `/api/jobs/{id}/segments/{index}/audio`）。`runs` 可取 1–9，用于重复基准测试。
+Default is **60 s / merge**. `merge` writes one file; `separate` also writes per-segment files
+(`metrics.segment_files`, `GET /api/jobs/{id}/segments/{index}/audio`). `runs` accepts 1–9 for
+repeated benchmarks.
 
-### 人声分离
+### Vocal separation
 
 ```http
 POST /api/separate
@@ -788,12 +578,7 @@ file=@song.mp3
 device=gpu|cpu
 ```
 
-完成后 `job.stems` 提供：
-
-```text
-/api/jobs/{id}/stems/vocals
-/api/jobs/{id}/stems/accompaniment
-```
+Then `job.stems` exposes `/api/jobs/{id}/stems/vocals` and `/api/jobs/{id}/stems/accompaniment`.
 
 ### TTS
 
@@ -801,7 +586,7 @@ device=gpu|cpu
 POST /api/tts
 Content-Type: multipart/form-data
 
-text=你好
+text=hello
 device=gpu
 f0_device=cpu
 pitch=0
@@ -810,7 +595,7 @@ voice=zh-CN-XiaoxiaoNeural
 model_id=feiyu
 ```
 
-### 中转节点设置 API
+### Relay settings
 
 ```text
 GET  /api/relay/status
@@ -821,16 +606,16 @@ POST /api/relay/stop
 POST /api/relay/test
 ```
 
-公网模式下，`GET` 需要 `read`，修改/启动/测试需要 `admin`。
+In public mode `GET` needs `read`; changing, starting and testing need `admin`.
 
-### 模型
+### Models
 
 ```text
 GET  /api/models
 POST /api/models/import
 ```
 
-### 任务
+### Jobs
 
 ```text
 GET  /api/jobs/{id}
@@ -848,44 +633,53 @@ GET  /api/history.csv
 DELETE /api/history
 ```
 
-`POST /api/jobs/{id}/convert` 用一条已完成任务（取歌结果、分离结果都行）作为输入新建转换，
-不需要重新上传音频，参数与 `/api/convert` 相同（表单）。
+`POST /api/jobs/{id}/convert` takes any finished job (a fetched song, a separation result) as the
+input of a new conversion — no re-upload. The form fields are the same as `/api/convert`.
 
-### 取歌
+### Get song
 
 ```text
 GET  /api/songs/sources
 POST /api/songs/search
 POST /api/songs/fetch
 GET  /api/songs/history
+GET  /api/songs/credentials
+PUT  /api/songs/credentials
+DELETE /api/songs/credentials
 ```
-
-搜索：
 
 ```bash
 curl -X POST http://127.0.0.1:7860/api/songs/search \
   -H "Content-Type: application/json" \
-  -d '{"query":"起风了","sources":["netease","bilibili"],"limit":8}'
+  -d '{"query":"blue bird","sources":["netease","bilibili"],"limit":8}'
 ```
 
-返回 `{"ok":true,"search":{"id":"...","status":"done","results":[...],"errors":{...}}}`。
-
-取歌（返回 job，和转换任务一样轮询 `GET /api/jobs/{id}`）：
+`{"ok":true,"search":{"id":"…","status":"done","results":[…],"errors":{…}}}`
 
 ```bash
 curl -X POST http://127.0.0.1:7860/api/songs/fetch \
   -H "Content-Type: application/json" \
   -d '{"url":"https://music.163.com/song?id=1330348068","platform":"netease",
-       "title":"起风了","query":"起风了","start":0,"duration":60}'
+       "title":"…","query":"…","start":0,"duration":60}'
 ```
 
-`start` / `duration` 为秒，`0` 表示整首；`fallback` 默认 `true`（失败自动换源）。
+`start` / `duration` are seconds, `0` means the whole track; `fallback` defaults to `true`.
 
----
+Credentials — only masks are returned, never plaintext; `admin` scope in public mode:
 
-## 日志与研究数据
+```bash
+curl -X PUT http://127.0.0.1:7860/api/songs/credentials \
+  -H "Content-Type: application/json" \
+  -d '{"qq":"uin=123456; qm_keyst=xxx"}'
 
-每个任务都有结构化日志：
+# an empty string clears the field and falls back to the env var
+curl -X PUT http://127.0.0.1:7860/api/songs/credentials \
+  -H "Content-Type: application/json" -d '{"qq":""}'
+```
+
+## Logs and research data
+
+Every job carries a structured log:
 
 ```json
 {
@@ -893,256 +687,248 @@ curl -X POST http://127.0.0.1:7860/api/songs/fetch \
   "elapsed_s": 12.3456,
   "stage": "inference",
   "level": "info",
-  "message": "第 1/1 段 · 第 1/1 次：声码器推理 100%"
+  "message": "segment 1/1 · run 1/1: vocoder inference 100%"
 }
 ```
 
-查看：
+Read it in the WebUI (under the progress bar, or job detail → run log), via
+`GET /api/jobs/{id}/logs`, or from the CSV `log_count` / `last_log` columns.
 
-- WebUI 转换进度下方的「运行日志」；
-- 记录页点击任务 → 详情 → 运行日志；
-- `GET /api/jobs/{id}/logs`；
-- CSV 的 `log_count`、`last_log`。
+SQLite lives in `data/easyrvc.db`; one run is one CSV row.
 
-SQLite：`data/easyrvc.db`，一次 run 一行 CSV。
+### Debug logging
 
-### DEBUG 排障日志
-
-```powershell
-$env:EASYRVC_LOG_LEVEL = "DEBUG"
-.\scripts\run.ps1
+```bash
+EASYRVC_LOG_LEVEL=DEBUG python main.py
 ```
 
-日志文件：`data/easyrvc.log`（自动轮转，最多 3 份）。记录：
+`data/easyrvc.log` (rotated, 3 files) records:
 
-- HTTP 方法、路径、状态码、耗时、来源 IP
-- 任务创建、阶段切换、参数、模型加载、分段、失败堆栈
-- Demucs 命令与分离流程
-- 模型导入、Relay 配置与 Agent 启停
+- HTTP method, path, status, duration, client IP;
+- job creation, stage changes, parameters, model load, segmentation, failure stacks;
+- the Demucs command line and separation flow;
+- model imports, relay config and agent start/stop.
 
-查看：
+Read it in **About → Debug log** (refresh / download), or `GET /api/debug/logs?lines=400` and
+`GET /api/debug/logs/download`. In public mode these need admin.
 
-- **关于 → 调试日志**（刷新 / 下载）
-- `GET /api/debug/logs?lines=400`
-- `GET /api/debug/logs/download`
+The relay uses `RELAY_LOG_LEVEL=DEBUG` and writes `RELAY_DATA/relay.log`.
 
-公网模式下这些接口需要管理员权限。
-
-Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`。
-
----
-
-## 配置项速查
+## Configuration
 
 ### EasyRVC
 
-| 变量 | 默认 | 说明 |
+| Variable | Default | Meaning |
 |---|---|---|
-| `EASYRVC_PUBLIC` | `0` | `1` 开启登录/密钥 |
-| `EASYRVC_ADMIN_PASSWORD` | 空 | 公网模式必填 |
-| `EASYRVC_COOKIE_SECURE` | `auto` | `auto`/`1`/`0` |
-| `EASYRVC_SESSION_HOURS` | `24` | 登录会话有效期 |
-| `EASYRVC_DATA` | `./data` | 数据目录 |
-| `EASYRVC_MODELS` | `./models` | 模型目录 |
-| `EASYRVC_MAX_UPLOAD_MB` | `80` | 上传上限 |
-| `EASYRVC_MAX_DURATION` | `600` | 音频时长上限 |
-| `EASYRVC_ENABLE_REALTIME` | `0` | 仅实验用；UI 已移除 |
-| `EASYRVC_SONG_FETCH` | `1` | `0` 关闭取歌 |
-| `EASYRVC_SONG_SOURCES` | `bilibili,netease,qq,kugou` | 启用的音源 |
-| `EASYRVC_SONG_DOWNLOAD_MB` | `200` | 单次取歌下载上限（字节预算） |
-| `EASYRVC_SONG_PROXY` | 空 | 取歌走的 HTTP 代理，如 `http://127.0.0.1:7890` |
-| `EASYRVC_BILI_COOKIES` | 空 | B 站 Cookie（Netscape 格式或 `SESSDATA=...`），提高成功率 |
-| `EASYRVC_QQ_COOKIES` | 空 | QQ 音乐 Cookie，VIP 曲目需要 |
-| `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` 输出详细排障日志 |
-| `TORCH_HOME` | `./.cache/torch` | Demucs 缓存 |
+| `EASYRVC_PUBLIC` | `0` | `1` enables login + API keys |
+| `EASYRVC_ADMIN_PASSWORD` | empty | required in public mode |
+| `EASYRVC_COOKIE_SECURE` | `auto` | `auto` / `1` / `0` |
+| `EASYRVC_SESSION_HOURS` | `24` | browser session lifetime |
+| `EASYRVC_DATA` | `./data` | data directory |
+| `EASYRVC_MODELS` | `./models` | model directory |
+| `EASYRVC_MAX_UPLOAD_MB` | `80` | upload cap |
+| `EASYRVC_MAX_DURATION` | `600` | audio duration cap (s) |
+| `EASYRVC_ENABLE_REALTIME` | `0` | experimental only; UI removed |
+| `EASYRVC_SONG_FETCH` | `1` | `0` disables get-song |
+| `EASYRVC_SONG_SOURCES` | `bilibili,netease,qq,kugou` | enabled sources |
+| `EASYRVC_SONG_DOWNLOAD_MB` | `200` | per-fetch download budget |
+| `EASYRVC_SONG_PROXY` | empty | proxy for fetching, e.g. `http://127.0.0.1:7890` |
+| `EASYRVC_BILI_COOKIES` | empty | Bilibili cookie (`cookies.txt` path or `SESSDATA=…`) |
+| `EASYRVC_QQ_COOKIES` | empty | QQ Music cookie, needed for VIP tracks |
+| `EASYRVC_NETEASE_COOKIES` | empty | NetEase cookie (`MUSIC_U` …), member bitrate |
+| `EASYRVC_KUGOU_COOKIES` | empty | Kugou cookie, some member tracks |
+| `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` for verbose troubleshooting |
+| `TORCH_HOME` | `./.cache/torch` | Demucs cache |
+
+The five song entries can also be edited in **Get song → login credentials**; what the WebUI saves
+in `data/song_credentials.json` takes precedence over the environment.
 
 ### Relay
 
-| 变量 | 说明 |
+| Variable | Meaning |
 |---|---|
-| `RELAY_API_KEYS` | 客户端密钥，逗号分隔 |
-| `RELAY_AGENT_TOKEN` | Agent 注册/领取令牌 |
-| `RELAY_PUBLIC_URL` | 对外 URL |
-| `RELAY_DATA` | SQLite 与任务文件目录 |
-| `RELAY_MAX_UPLOAD_MB` | 客户端上传上限 |
-| `RELAY_MAX_RESULT_MB` | Agent 回传结果上限（默认 400，10 分钟立体声 WAV 约 106MB） |
-| `RELAY_AGENT_STALE_S` | Agent 心跳超时秒数，超时后任务重新排队（默认 120） |
-| `RELAY_SEARCH_WAIT_S` | 搜索请求等待 Agent 的秒数，超时返回 pending 由前端轮询（默认 15） |
-| `RELAY_SEARCH_TTL_S` | 搜索结果保留秒数，之后由清理任务删除（默认 1800） |
-| `RELAY_MAX_CLIP_S` | 取歌片段时长上限，节点另有自己的上限（默认 600） |
-| `RELAY_LOG_LEVEL` | `INFO` / `DEBUG`，写入 relay.log |
-| `RELAY_CORS_ORIGINS` | 可选，逗号分隔 |
+| `RELAY_API_KEYS` | client keys, comma separated |
+| `RELAY_AGENT_TOKEN` | registration / claim token |
+| `RELAY_PUBLIC_URL` | the public URL |
+| `RELAY_DATA` | SQLite + job files |
+| `RELAY_MAX_UPLOAD_MB` | client upload cap |
+| `RELAY_MAX_RESULT_MB` | agent result cap (default 400; a 10-minute stereo WAV is ~106 MB) |
+| `RELAY_AGENT_STALE_S` | heartbeat timeout before requeue (default 120) |
+| `RELAY_SEARCH_WAIT_S` | how long a search waits before returning `pending` (default 15) |
+| `RELAY_SEARCH_TTL_S` | how long search answers are kept (default 1800) |
+| `RELAY_MAX_CLIP_S` | clip length guard for fetching (default 600) |
+| `RELAY_LOG_LEVEL` | `INFO` / `DEBUG` |
+| `RELAY_CORS_ORIGINS` | optional, comma separated |
 
-### 本地 Agent
+### Local agent
 
-| 变量/字段 | 说明 |
+| Variable / field | Meaning |
 |---|---|
-| `RELAY_URL` / 设置页 Relay 地址 | 域名或 IP:端口 |
-| `RELAY_AGENT_TOKEN` / Agent Token | Relay 令牌 |
-| `RELAY_AGENT_ID` / Agent ID | 节点唯一 ID |
-| `EASYRVC_URL` / 本地 EasyRVC 地址 | 默认 `http://127.0.0.1:7860` |
-| `EASYRVC_API_KEY` / 本地 API Key | 本地公网模式时使用 |
+| `RELAY_URL` / Relay URL | host or IP:port |
+| `RELAY_AGENT_TOKEN` / Agent token | relay token |
+| `RELAY_AGENT_ID` / Agent ID | unique node id |
+| `EASYRVC_URL` / local address | default `http://127.0.0.1:7860` |
+| `EASYRVC_API_KEY` / local API key | only when the local app is public too |
 
----
+## Security checklist
 
-## 安全清单
+- HTTPS in front of anything public;
+- a long random `EASYRVC_ADMIN_PASSWORD`, never a default;
+- API keys only in server-side environment, never in frontend code;
+- never commit `RELAY_AGENT_TOKEN` or `RELAY_API_KEYS`;
+- keep the local EasyRVC on `127.0.0.1`, do not port-forward it;
+- expose only 443 on the relay, keep 8080 on localhost;
+- pass `X-Forwarded-Proto` from the reverse proxy;
+- rotate keys and revoke old ones;
+- do not use public realtime endpoints to drive remote devices (they are off by default);
+- `data/song_credentials.json` holds login cookies — treat it like a password file;
+- models and generated audio may involve voice/character rights — non-commercial personal use only.
 
-- 公网必须 HTTPS；
-- `EASYRVC_ADMIN_PASSWORD` 用长随机密码，不要用默认值；
-- API Key 只放在服务端环境变量，不写前端；
-- `RELAY_AGENT_TOKEN` 和 `RELAY_API_KEYS` 不要提交 Git；
-- 本地 EasyRVC 保持 `127.0.0.1`，不要直接映射到公网；
-- Relay 只开放 443，8080 只监听本机/内网；
-- 反向代理传 `X-Forwarded-Proto`；
-- 定期轮换密钥；吊销旧 key；
-- 不要用公网 EasyRVC 的实时变声控制远程设备（当前已默认关闭）；
-- 模型和生成的音频可能涉及角色/声音版权，仅用于合法、非商业的个人创作。
+## FAQ
 
----
+### Still 401 after logging in
 
-## 常见问题
+- check HTTPS; with `EASYRVC_COOKIE_SECURE=1` cookies are not sent over plain HTTP;
+- for local HTTP testing set `EASYRVC_COOKIE_SECURE=0`;
+- if the proxy drops `X-Forwarded-Proto`, set `EASYRVC_COOKIE_SECURE=1` manually;
+- scripts should use `Authorization: Bearer ezrvc_…`, not cookies.
 
-### 登录后仍然 401
+### The relay answers 401
 
-- 检查是否 HTTPS；`EASYRVC_COOKIE_SECURE=1` 时 HTTP 不会发送 cookie；
-- 本地 HTTP 测试可设 `EASYRVC_COOKIE_SECURE=0`；
-- 反向代理没传 `X-Forwarded-Proto` 时手动设 `EASYRVC_COOKIE_SECURE=1`；
-- API 脚本请用 `Authorization: Bearer ezrvc_...`，不要依赖 cookie。
+Send `Authorization: Bearer relay_xxx` and make sure that value is in `RELAY_API_KEYS`
+(no stray spaces).
 
-### 公网 Relay 返回 401
+### “Test connection” fails
 
-```text
-Authorization: Bearer relay_xxx
-```
+- the relay URL must not include `/api`;
+- check DNS, port and firewall;
+- the agent token must match `RELAY_AGENT_TOKEN`;
+- self-signed certificates must be trusted by the client.
 
-确认 Relay 的 `RELAY_API_KEYS` 包含这个值，且没有多余空格。
+### The agent runs but the relay sees no models
 
-### 设置页“测试连接”失败
+- is the local EasyRVC reachable at the configured address?
+- if the local app is public, fill in the local API key;
+- check the agent log under **Relay node**;
+- wait for the next heartbeat (up to ~30 s).
 
-- Relay 地址不要带 `/api`；
-- 检查域名解析、端口、防火墙；
-- 检查 Agent Token 与 Relay 的 `RELAY_AGENT_TOKEN` 一致；
-- 如果是自签证书，客户端需要信任证书。
+### A job stays queued
 
-### Agent 启动了但 Relay 看不到模型
+- is the agent online?
+- any poll errors in the agent log?
+- is `data/relay/jobs` writable?
 
-- 本地 EasyRVC 是否运行在设置页填写的地址；
-- 本地如果开了公网模式，填写本地 API Key；
-- 查看「中转节点」下方 Agent 日志；
-- 等下一次 heartbeat（最长约 30 秒）。
+### A job stays claimed / running
 
-### 任务一直 queued
-
-- Agent 是否在线；
-- Agent 日志是否有 poll 错误；
-- Relay 的 `data/relay/jobs` 是否可写。
-
-### 任务一直 claimed / running
-
-Agent 每 20 秒发一次心跳；超过 `RELAY_AGENT_STALE_S`（默认 120 秒）没有心跳，claimed 和 running 的任务都会自动重新排队。若仍卡住，检查 Agent 日志、本地转换队列以及 Relay 的时钟。
+The agent heartbeats every 20 s; after `RELAY_AGENT_STALE_S` (120 s default) the job is requeued.
+If it still hangs, check the agent log, the local conversion queue and the relay clock.
 
 ### CUDA OOM
 
-- 显存较小时把 F0 设为 CPU；
-- 长歌用 60 秒分段；
-- 关闭其他显存占用程序；
-- 必要时切 CPU。
+- move F0 to CPU;
+- use 60 s segments on long songs;
+- close other VRAM consumers;
+- fall back to CPU if needed.
 
-### Demucs 很慢 / 失败
+### Demucs is slow or fails
 
-- 确认 `scripts/download_models.py --separator` 已执行；
-- 首次加载会慢；
-- `HF_HUB_OFFLINE=1` 已由代码设置，避免联网重试。
+- make sure `python scripts/download_models.py --separator` ran;
+- the first load is always slow;
+- `HF_HUB_OFFLINE=1` is set by the code so it will not retry over the network.
+
+### A member-only track still fails
+
+Open **Get song → login credentials** and fill the cookie for that platform. VIP tracks on
+NetEase/QQ often have no direct URL for anonymous clients — with a logged-in cookie most of them
+do, and otherwise the fetch falls back to Bilibili automatically.
 
 ---
 
-## 测试
+## Tests
 
-`tests/` 覆盖音频读写、分段规划、Relay 队列状态机（含心跳超时回收）、取歌的标题排序与换源规则、
-Relay 取歌转发（搜索 / 结果通道 / 历史隔离 / 清理）、转换参数校验，不需要 GPU、模型权重或网络：
+`tests/` covers audio I/O, segmentation planning, the relay queue state machine (including stale
+heartbeat recovery), song ranking and source fallback, relay song forwarding (search / result
+channel / history isolation / purge), credential precedence and masking, and conversion parameter
+validation. No GPU, model weights or network required:
 
 ```bash
 python -m pytest tests -q
 ```
 
----
-
-## 目录结构
+## Project layout
 
 ```text
-app/                 FastAPI 后端
-  main.py            应用装配：lifespan / 中间件 / 静态文件（约 200 行）
-  api/               HTTP 层，一个关注点一个路由模块
-    deps.py          AppState 依赖容器、鉴权、错误映射
-    auth_routes.py   登录 / 密钥
-    system_routes.py 健康检查 / 系统信息 / 调试日志
-    model_routes.py  模型列表与导入
-    relay_routes.py  中转节点与实时变声控制
-    convert_routes.py 转换 / 分离 / TTS / 用结果再转换
-    song_routes.py   取歌搜索、取歌、取歌历史
-    job_routes.py    任务查询、文件下载、记录与统计
-  services/          业务服务层
-    conversion.py    ConversionSettings：唯一的转换参数校验入口
-    uploads.py       UploadService：流式落盘 + 时长校验
-    errors.py        ServiceError（带 HTTP 状态码）
-  jobs/              任务队列
+main.py              single entry point: python main.py serves WebUI + API
+app/                 FastAPI backend
+  main.py            wiring: lifespan / middleware / static files (~200 lines)
+  api/               HTTP layer, one module per concern
+    deps.py          AppState container, auth, error mapping
+    auth_routes.py   login / API keys
+    system_routes.py health, system info, debug log
+    model_routes.py  model listing and import
+    relay_routes.py  relay node + realtime control
+    convert_routes.py convert / separate / TTS / convert-an-existing-job
+    song_routes.py   song search, fetch, history, credentials
+    job_routes.py    job lookup, downloads, records, stats
+  services/          business layer
+    conversion.py    ConversionSettings: the single validation entry point
+    uploads.py       UploadService: streaming save + duration check
+    errors.py        ServiceError with an HTTP status
+  jobs/              job queue
     base.py          TaskRunner ABC + TaskContext
     tasks.py         ConvertTask / SeparateTask / FetchTask
-    manager.py       JobManager：default(GPU) / io 两条队列
-  songfetch/         取歌（只在算力节点运行）
-    base.py          Source ABC、Candidate、标题排序规则
-    registry.py      SourceRegistry：新增平台 = 一个子类 + 一次注册
+    manager.py       JobManager: default (GPU) and io lanes
+  songfetch/         get-song, compute node only
+    base.py          Source ABC, Candidate, title ranking
+    registry.py      SourceRegistry: a new platform = one subclass + one register
     bilibili.py netease.py qq.py kugou.py link.py
-    media.py         ffmpeg 抽取 44.1k WAV / 切片 / MP3
-    http.py ytdlp.py 网络与下载工具
-    service.py       SongService：搜索排序、下载、换源、转码
-  auth.py            登录 / API Key
-  relay_node.py      算力节点 Relay 配置与 Agent 子进程
-  engine.py          RVC / 分离 / 分段 / 混音
-  realtime.py        TODO 实时变声实验代码
-web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
-  js/main.js         入口：绑定各功能并决定首屏
-  js/nav.js          标签页路由与进入钩子
+    media.py         ffmpeg: 44.1k WAV / clipping / MP3
+    http.py ytdlp.py HTTP, cookie and download helpers
+    credentials.py   per-source cookie / proxy, editable from the WebUI
+    service.py       SongService: ranking, download, fallback, transcode
+  auth.py            login / API keys
+  relay_node.py      relay config + agent subprocess
+  engine.py          RVC / separation / segmentation / mixing
+  realtime.py        TODO(realtime) experimental code
+web/                 WebUI: plain HTML/CSS/JS, no build step, ES modules
+  js/main.js         entry: binds features, decides the first screen
+  js/nav.js          tab routing and enter hooks
   js/core/           dom / format / api / toast / state / waveform / logs
   js/features/       theme auth system models controls prefs convert
                      separate songs tts realtime relay research
-  theme.css          浅色/深色主题层
-relay/               公网 Relay 与本地 Agent
-  server.py          Relay 装配（中间件 / 生命周期）
-  api/               client / job / song / agent 四组路由 + deps
-  store.py           Relay SQLite（含 result / 能力列与按 kind 过滤）
-  agent.py           本地轮询 Agent（编排：领取 → 处理 → 回传）
-  handlers.py        TaskHandler ABC，每种任务一个处理器
-  local_api.py       本机节点 HTTP 客户端
-  uploader.py        结果回传（wav / mp3 / stems / segments）
-vendor/rvc/          Applio RVC 推理核心
-scripts/             模型/启动/推送/密钥脚本
-models/              模型权重与 model.json
-assets/base/         ContentVec、RMVPE
-docs/                截图与远程部署文档
-tests/               单元测试（pytest，无需 GPU）
-data/                SQLite、任务、日志（运行时生成）
+  theme.css          light / dark theme layer
+relay/               public relay and local agent
+  server.py          relay wiring (middleware / lifespan)
+  api/               client / job / song / agent routers + deps
+  store.py           relay SQLite (result + capability columns, kind filters)
+  agent.py           polling agent (orchestration: claim → handle → upload)
+  handlers.py        TaskHandler ABC, one handler per job kind
+  local_api.py       HTTP client for the local node
+  uploader.py        result upload (wav / mp3 / stems / segments)
+vendor/rvc/          Applio RVC inference core
+scripts/             model / launcher / key scripts
+models/              weights and model.json
+assets/base/         ContentVec, RMVPE
+docs/                screenshots and remote-deployment docs
+tests/               pytest suite (no GPU needed)
+data/                SQLite, jobs, logs (created at runtime)
 ```
 
----
+## Models and licensing
 
-## 模型与授权
+Bundled / downloadable voices:
 
-当前可用模型：
+- FeiyuVoice (大肥鱼)
+- Furina, Nahida, Sparkle, Elysia, March 7th
+- Hu Tao, Yae Miko
+- Mao Bailing, Shimeng, Liang Zhiro, Yangyang
 
-- 大肥鱼 FeiyuVoice
-- 芙宁娜、纳西妲、花火、爱莉希雅、三月七
-- 胡桃、八重神子
-- 猫白灵、诗萌、梁芷柔、秧秧
+Weights are not committed to git. Licensing:
 
-模型权重不提交 Git。授权：
+- Feiyu: personal, non-commercial only;
+- anime models: CC-BY-NC 4.0, character/voice rights belong to their owners;
+- Richopera models: personal non-commercial, no redistribution, credit the model card when publishing;
+- Demucs `htdemucs` weights follow the upstream research / non-commercial terms;
+- the EasyRVC application code: MIT.
 
-- 大肥鱼：仅个人、非商业；
-- 二次元模型：CC-BY-NC 4.0，角色/语音版权归原权利方；
-- Richopera 模型：个人非商业，禁止二次配布，发布作品需按模型卡署名；
-- Demucs `htdemucs` 权重按上游研究/非商业条款使用；
-- EasyRVC 应用代码：MIT。
-
-详见 `models/feiyu/NOTICE.md`、`models/anime/NOTICE.md`、`models/extra/*/NOTICE.md` 与 `NOTICE.md`。
-
-更深入的 Relay 部署与协议说明见 [docs/REMOTE.md](docs/REMOTE.md)。
+See `models/feiyu/NOTICE.md`, `models/anime/NOTICE.md`, `models/extra/*/NOTICE.md` and `NOTICE.md`.

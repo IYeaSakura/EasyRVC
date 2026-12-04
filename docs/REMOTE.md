@@ -307,6 +307,6 @@ curl.exe -H "Authorization: Bearer relay_xxx" -H "Content-Type: application/json
 | `EASYRVC_SONG_SOURCES` | 参与搜索的平台，逗号分隔，默认 `bilibili,netease,qq,kugou` |
 | `EASYRVC_SONG_DOWNLOAD_MB` | 单次取歌下载上限，默认 200 |
 | `EASYRVC_SONG_PROXY` | 取歌走代理，例如 `http://127.0.0.1:7890` |
-| `EASYRVC_BILI_COOKIES` / `EASYRVC_QQ_COOKIES` | 高音质/会员曲目所需的 Cookie |
+| `EASYRVC_BILI_COOKIES` / `EASYRVC_QQ_COOKIES` / `EASYRVC_NETEASE_COOKIES` / `EASYRVC_KUGOU_COOKIES` | 会员曲目所需的 Cookie；也可在算力节点「取歌 → 登录凭据」里填，UI 保存的值优先 |
 
 更完整的示例见 [remote.env.example](remote.env.example)。
