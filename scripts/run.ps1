@@ -1,3 +1,5 @@
+# Thin wrapper: pick an interpreter, then hand over to ../main.py.
+# All start-up logic lives in main.py so the two never drift apart.
 param(
     [int]$Port = 7860,
     [string]$HostAddress = "127.0.0.1",
@@ -9,22 +11,13 @@ $ROOT = Split-Path -Parent $PSScriptRoot
 Set-Location $ROOT
 
 $python = Join-Path $ROOT ".venv\Scripts\python.exe"
+if (-not (Test-Path $python)) { $python = Join-Path $ROOT ".venv\bin\python" }
 if (-not (Test-Path $python)) {
-    $python = "C:\Users\Yae_S\.conda\envs\net_sakurain\python.exe"
-}
-if (-not (Test-Path $python)) {
-    throw "找不到 Python。请先创建 .venv 或修改 scripts\run.ps1 中的解释器路径。"
+    Write-Host "[x] No virtualenv found. Create one first (see README: Install)." -ForegroundColor Red
+    exit 1
 }
 
-if (-not (Test-Path "models\feiyu\FeiyuVoice-RVC-v2.pth")) {
-    Write-Host "[!] Feiyu 权重未下载。运行：python scripts\download_models.py --all" -ForegroundColor Yellow
-}
-if (-not (Test-Path "assets\base\contentvec\pytorch_model.bin")) {
-    Write-Host "[!] ContentVec 未下载。运行：python scripts\download_models.py --base" -ForegroundColor Yellow
-}
+$callArgs = @("main.py", "--host", $HostAddress, "--port", "$Port")
+if ($Open) { $callArgs += "--open" } else { $callArgs += "--no-open" }
 
-$url = "http://${HostAddress}:${Port}"
-Write-Host "EasyRVC -> $url" -ForegroundColor Cyan
-if ($Open) { Start-Process $url }
-
-& $python -m uvicorn app.main:app --host $HostAddress --port $Port
+& $python @callArgs
