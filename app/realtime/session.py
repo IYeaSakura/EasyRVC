@@ -48,9 +48,14 @@ class RealtimeSession:
         self.converter = converter
         self.config = config
         self.catalog = catalog or DeviceCatalog()
-        self.sample_rate = self.catalog.pick_rate(
-            config.input_device, config.output_device
+        self.plan = self.catalog.plan(
+            config.input_device, config.output_device, config.sample_rate
         )
+        self.input_rate = self.plan.input_rate
+        self.output_rate = self.plan.output_rate
+        # The processing pipeline runs at the microphone's rate; the monitor
+        # signal is resampled to whatever rate the headphones actually accept.
+        self.sample_rate = self.input_rate
         self.planner = WindowPlanner(config, self.sample_rate)
         self.model_sample_rate = converter.model_sample_rate
         fade_ms = max(
@@ -64,14 +69,16 @@ class RealtimeSession:
         self.gate = LevelGate(config.gate_db, config.gate_hang_ms, self.sample_rate)
         self.limiter = SoftLimiter()
         self.dc_blocker = DcBlocker()
-        self.resample_in = Resampler(self.sample_rate, converter.input_sample_rate)
-        self.resample_out = Resampler(self.model_sample_rate, self.sample_rate)
+        self.resample_in = Resampler(self.input_rate, converter.input_sample_rate)
+        self.resample_out = Resampler(self.model_sample_rate, self.input_rate)
+        self.resample_monitor = Resampler(self.input_rate, self.output_rate)
         self.history = HistoryBuffer(self.planner.history_capacity)
         self.queue = SampleQueue(config.queue_chunks)
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._worker: threading.Thread | None = None
-        self._stream = None
+        self._streams: list[Any] = []
+        self._split = False
         self.error = ""
         self.started_at = 0.0
         self.chunks = 0
@@ -90,36 +97,73 @@ class RealtimeSession:
             target=self._run, name="easyrvc-realtime", daemon=True
         )
         self._worker.start()
-        self._stream = self.catalog.open_stream(
-            self.config.input_device,
-            self.config.output_device,
-            self.sample_rate,
-            self.config.block_samples,
-            self._on_audio,
-        )
+        input_block = max(1, int(round(self.input_rate * self.config.block_ms / 1000)))
+        output_block = max(1, int(round(self.output_rate * self.config.block_ms / 1000)))
         try:
-            self._stream.start()
+            if self.plan.shared:
+                try:
+                    self._streams = [
+                        self.catalog.open_stream(
+                            self.config.input_device,
+                            self.config.output_device,
+                            self.input_rate,
+                            input_block,
+                            self._on_audio,
+                        )
+                    ]
+                except RealtimeError:
+                    # A PortAudio duplex stream can still fail on odd drivers;
+                    # independent streams are the compatible fallback.
+                    self._streams = []
+                    self._split = True
+            if not self._streams:
+                self._split = True
+                self._streams = [
+                    self.catalog.open_input_stream(
+                        self.config.input_device, self.input_rate, input_block, self._on_input
+                    ),
+                    self.catalog.open_output_stream(
+                        self.config.output_device, self.output_rate, output_block, self._on_output
+                    ),
+                ]
+            for stream in self._streams:
+                stream.start()
         except Exception as exc:
             self.stop()
+            if isinstance(exc, RealtimeError):
+                raise
             raise RealtimeError(f"启动音频流失败：{exc}") from exc
         self.started_at = time.time()
 
-    # --------------------------------------------------------------- callback
+    # --------------------------------------------------------------- callbacks
     def _on_audio(self, indata, outdata, frames, time_info, status) -> None:
+        """Single duplex stream (same device API and sample rate)."""
         del time_info
+        if status:
+            self.xruns += 1
+        self._on_input(indata, frames)
+        self._on_output(outdata, frames)
+
+    def _on_input(self, indata, frames, time_info=None, status=None) -> None:
+        del frames, time_info
         if status:
             self.xruns += 1
         mono = np.asarray(indata[:, 0], dtype=np.float32).copy()
         mono = self.dc_blocker.process(mono)
         self.history.write(mono)
         self.in_level = _rms(mono)
+        self._ready.set()
+
+    def _on_output(self, outdata, frames, time_info=None, status=None) -> None:
+        del time_info
+        if status:
+            self.xruns += 1
         block = self.queue.pop(frames)
         if self.queue.depth == 0 and self.chunks > 0:
             self.underruns += 1
         scaled = block * float(self.config.monitor_gain)
         outdata[:, 0] = scaled
         self.out_level = _rms(scaled)
-        self._ready.set()
 
     # ----------------------------------------------------------------- worker
     def _run(self) -> None:
@@ -152,7 +196,7 @@ class RealtimeSession:
             elapsed = (time.perf_counter() - started) * 1000.0
             self.infer_ms = elapsed if not self.chunks else 0.8 * self.infer_ms + 0.2 * elapsed
             self.infer_max_ms = max(self.infer_max_ms, elapsed)
-            self.queue.push(out)
+            self.queue.push(self.resample_monitor.process(out))
             self.chunks += 1
             position += chunk
         self._ready.clear()
@@ -171,7 +215,7 @@ class RealtimeSession:
     # ----------------------------------------------------------------- status
     @property
     def running(self) -> bool:
-        return self._stream is not None and not self._stop.is_set() and not self.error
+        return bool(self._streams) and not self._stop.is_set() and not self.error
 
     def latency_ms(self) -> float:
         return (
@@ -194,6 +238,10 @@ class RealtimeSession:
             "crossfade_ms": self.config.crossfade_ms,
             "sola_offset_ms": round(self.joiner.last_offset * 1000 / self.sample_rate, 1),
             "sample_rate": self.sample_rate,
+            "input_rate": self.input_rate,
+            "output_rate": self.output_rate,
+            "stream_mode": "split" if self._split else "duplex",
+            "resampling": self.plan.resampling,
             "model_sample_rate": self.model_sample_rate,
             "chunks": self.chunks,
             "muted_chunks": self.muted_chunks,
@@ -219,13 +267,13 @@ class RealtimeSession:
     def stop(self) -> None:
         self._stop.set()
         self._ready.set()
-        if self._stream is not None:
+        for stream in self._streams:
             try:
-                self._stream.stop()
-                self._stream.close()
+                stream.stop()
+                stream.close()
             except Exception:
                 pass
-            self._stream = None
+        self._streams = []
         if self._worker is not None:
             self._worker.join(timeout=5)
             self._worker = None

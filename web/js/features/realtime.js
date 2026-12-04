@@ -47,7 +47,10 @@ export async function loadRealtimeDevices() {
         .map((d) => {
           const extra = d.variant_count > 1 ? ` (+${d.variant_count - 1})` : "";
           const APIs = (d.variants || []).map((v) => v.hostapi).join(" / ");
-          return `<option value="${d.index}" title="${escapeHtml(APIs)}" ${d.index === fallback ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.hostapi)}${extra}</option>`;
+          const rate = d.default_samplerate
+            ? `${(d.default_samplerate / 1000).toFixed(1).replace(/\.0$/, "")} kHz · `
+            : "";
+          return `<option value="${d.index}" title="${escapeHtml(APIs)}" ${d.index === fallback ? "selected" : ""}>${escapeHtml(d.name)} · ${rate}${escapeHtml(d.hostapi)}${extra}</option>`;
         })
         .join("") || fallback;
     input.innerHTML = options(info.inputs, "<option value='-1'>无输入设备</option>");
@@ -162,6 +165,11 @@ async function pollRealtime() {
   }
 }
 
+function rateLabel(rate) {
+  const hz = Number(rate) || 0;
+  return hz ? `${(hz / 1000).toFixed(1).replace(/\.0$/, "")}k` : "—";
+}
+
 function renderRealtime(status) {
   if (!status) return;
   const inPct = levelPercent(status.in_level);
@@ -175,6 +183,12 @@ function renderRealtime(status) {
   const stats = [
     ["端到端延迟", `${status.latency_ms ?? "—"} ms`],
     ["推理", `${status.infer_ms ?? "—"} / ${status.infer_max_ms ?? "—"} ms`],
+    [
+      "采样率",
+      status.input_rate
+        ? `${rateLabel(status.input_rate)} → ${rateLabel(status.output_rate)}${status.resampling ? " · 重采样" : ""}`
+        : "—",
+    ],
     ["队列", `${status.queue_depth ?? 0} 块`],
     ["已处理", `${status.chunks ?? 0} 块`],
     ["欠载", status.underruns ?? 0],

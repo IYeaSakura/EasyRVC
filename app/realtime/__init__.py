@@ -4,7 +4,7 @@ Layering, from cheapest to heaviest:
 
 ``config``    validated, immutable knobs (the only place user input is parsed)
 ``dsp``       pure numpy building blocks (ring buffer, SOLA, gate, resampler)
-``devices``   PortAudio discovery and the duplex stream factory
+``devices``   PortAudio discovery, sample-rate planning and stream factories
 ``converter`` the shared RVC model, adapted to per-window inference
 ``session``   one live stream: callback + worker + telemetry
 ``manager``   lifecycle for the single session, used by the HTTP layer

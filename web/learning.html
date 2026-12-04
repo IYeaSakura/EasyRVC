@@ -258,12 +258,13 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
       <figcaption>窗口在绝对时间轴上切分，每块净推进固定为 chunk，因此延迟不会随块数累积。</figcaption>
     </figure>
 
-    <h3>四条硬约束</h3>
+    <h3>五条硬约束</h3>
     <ul>
       <li><strong>上下文不能省</strong>：解码器内部要保留约 24 个特征帧（240 ms）的 lead-in，冷启动的块边界必出“电音”。生产实现（Applio / RVC-WebUI rtrvc）用 250 ms 块配 2.5 s 上下文。</li>
       <li><strong>不能反射补齐</strong>：离线管线的 <code>x_pad=1 s</code> 会把 256 ms 的块镜像成 2.2 s 假音频，F0 与内容特征全错。流式入口只保留 0.1 s 的真实边距。</li>
       <li><strong>不能逐块归一化</strong>：每块各自拉满会让音量泵动；改用固定增益 + <code>tanh</code> 软限幅。</li>
       <li><strong>队列必须有界</strong>：推理慢于实时时，堆积队列只会让延迟无限上涨；现在是“丢最旧”，延迟恒定。</li>
+      <li><strong>不能强求两端同采样率</strong>：麦克风 44.1 kHz、耳返 48 kHz 是常见组合，PortAudio 也不允许跨主机 API 开单条双工流。现在分别探测两端，能共用就开双工流；否则开两条独立流，在输出队列前用多相重采样把监听信号转到耳返采样率，推理链保持在麦克风采样率上。</li>
     </ul>
 
     <div class="formula">端到端延迟 ≈ chunk + look-ahead + 推理耗时 + 队列深度 × chunk</div>

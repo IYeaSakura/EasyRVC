@@ -1,17 +1,18 @@
-"""Audio device discovery and duplex stream creation.
+"""Audio device discovery, rate planning and stream creation.
 
 The only module that imports ``sounddevice``; everything above it talks to
-plain dictionaries and a tiny ``open_stream`` factory.
+plain dictionaries and a few small stream factories.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Callable
 
 import numpy as np
 
-from .config import RealtimeError
+from .config import RealtimeError, SAMPLE_RATES
 
 
 def _sounddevice():
@@ -130,29 +131,59 @@ class DeviceCatalog:
         except Exception as exc:  # pragma: no cover - depends on the host
             return {"available": False, "inputs": [], "outputs": [], "error": str(exc)}
 
-    def pick_rate(self, input_device: int, output_device: int) -> int:
-        """First sample rate both ends accept, preferring 48 kHz."""
+    # --------------------------------------------------------------- planning
+    def hostapi(self, device: int) -> int:
+        try:
+            return int(self._sd.query_device(device)["hostapi"])
+        except Exception:
+            return -1
+
+    def probe_rate(self, device: int, direction: str, preferred: int = 48000) -> int:
+        """First rate one device accepts; input and output are probed separately."""
         sd = self._sd
-        for rate in (48000, 44100, 32000):
+        check = (
+            sd.check_input_settings if direction == "input" else sd.check_output_settings
+        )
+        candidates = [int(preferred)]
+        candidates += [rate for rate in SAMPLE_RATES if rate not in candidates]
+        candidates += [rate for rate in (96000, 22050, 16000) if rate not in candidates]
+        for rate in candidates:
             try:
-                sd.check_input_settings(
-                    device=input_device, channels=1, samplerate=rate, dtype="float32"
-                )
-                sd.check_output_settings(
-                    device=output_device, channels=1, samplerate=rate, dtype="float32"
-                )
+                check(device=device, channels=1, samplerate=rate, dtype="float32")
                 return rate
             except Exception:
                 continue
-        raise RealtimeError("麦克风与耳返设备没有共同支持的采样率（48k / 44.1k / 32k）")
+        label = "麦克风" if direction == "input" else "耳返"
+        raise RealtimeError(
+            f"{label}设备不支持常见采样率（48k / 44.1k / 32k / 22.05k / 16k）"
+        )
 
+    def plan(self, input_device: int, output_device: int, preferred: int = 48000) -> "StreamPlan":
+        """Decide whether one duplex stream is possible, or two streams are needed.
+
+        PortAudio cannot combine devices from different host APIs in one full
+        duplex stream, and a mic on 44.1 kHz with a headset on 48 kHz has no
+        common rate at all. In both cases we open independent streams and
+        resample in the processing thread instead of failing to start.
+        """
+        input_rate = self.probe_rate(input_device, "input", preferred)
+        output_rate = self.probe_rate(output_device, "output", preferred)
+        in_api, out_api = self.hostapi(input_device), self.hostapi(output_device)
+        shared = (
+            input_rate == output_rate
+            and in_api >= 0
+            and in_api == out_api
+        )
+        return StreamPlan(input_rate, output_rate, shared)
+
+    # ---------------------------------------------------------------- streams
     def open_stream(
         self,
         input_device: int,
         output_device: int,
         sample_rate: int,
         block: int,
-        callback,
+        callback: Callable[..., None],
     ):
         try:
             stream = self._sd.Stream(
@@ -166,6 +197,49 @@ class DeviceCatalog:
         except Exception as exc:
             raise RealtimeError(f"打开音频设备失败：{exc}") from exc
         return stream
+
+    def open_input_stream(
+        self, device: int, sample_rate: int, block: int, callback: Callable[..., None]
+    ):
+        try:
+            return self._sd.InputStream(
+                device=device,
+                channels=1,
+                samplerate=sample_rate,
+                blocksize=block,
+                dtype="float32",
+                callback=callback,
+            )
+        except Exception as exc:
+            raise RealtimeError(f"打开麦克风失败：{exc}") from exc
+
+    def open_output_stream(
+        self, device: int, sample_rate: int, block: int, callback: Callable[..., None]
+    ):
+        try:
+            return self._sd.OutputStream(
+                device=device,
+                channels=1,
+                samplerate=sample_rate,
+                blocksize=block,
+                dtype="float32",
+                callback=callback,
+            )
+        except Exception as exc:
+            raise RealtimeError(f"打开耳返输出失败：{exc}") from exc
+
+
+@dataclass(frozen=True)
+class StreamPlan:
+    """How the two endpoints will be wired for one session."""
+
+    input_rate: int
+    output_rate: int
+    shared: bool
+
+    @property
+    def resampling(self) -> bool:
+        return self.input_rate != self.output_rate
 
 
 def silent(frames: int) -> np.ndarray:

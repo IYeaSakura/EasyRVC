@@ -117,3 +117,63 @@ class TestDeviceCatalog:
             },
         ]
         assert len(_dedupe(entries, 0)) == 1
+
+    def test_mismatched_rates_fall_back_to_split_streams(self):
+        from app.realtime.devices import DeviceCatalog
+
+        catalog = object.__new__(DeviceCatalog)
+        catalog._sd = FakeSoundDevice({44100}, {48000})
+        plan = catalog.plan(1, 2)
+        assert plan.input_rate == 44100
+        assert plan.output_rate == 48000
+        assert plan.shared is False
+        assert plan.resampling is True
+
+    def test_same_rate_and_api_keeps_duplex_stream(self):
+        from app.realtime.devices import DeviceCatalog
+
+        catalog = object.__new__(DeviceCatalog)
+        catalog._sd = FakeSoundDevice({48000, 44100}, {48000, 44100})
+        plan = catalog.plan(1, 2, preferred=44100)
+        assert plan.input_rate == plan.output_rate == 44100
+        assert plan.shared is True
+        assert plan.resampling is False
+
+    def test_different_host_apis_force_split_streams(self):
+        from app.realtime.devices import DeviceCatalog
+
+        catalog = object.__new__(DeviceCatalog)
+        catalog._sd = FakeSoundDevice({48000}, {48000}, apis=(0, 1))
+        assert catalog.plan(1, 2).shared is False
+
+
+class FakeSoundDevice:
+    """Minimal PortAudio stand-in for rate/host-API planning tests."""
+
+    def __init__(self, inputs, outputs, apis=(0, 0, 0)):
+        self.inputs = inputs
+        self.outputs = outputs
+        self.apis = apis
+
+    def _check(self, allowed, settings):
+        if settings["samplerate"] not in allowed:
+            raise ValueError("unsupported sample rate")
+
+    def check_input_settings(self, **settings):
+        self._check(self.inputs, settings)
+
+    def check_output_settings(self, **settings):
+        self._check(self.outputs, settings)
+
+    def query_device(self, index):
+        return {"hostapi": self.apis[index]}
+
+
+class TestResampling:
+    def test_monitor_rate_bridge_changes_sample_count(self):
+        from app.realtime.dsp import Resampler
+
+        bridge = Resampler(44100, 48000)
+        assert len(bridge.process(np.ones(4410, dtype=np.float32))) == 4800
+        assert bridge.identity is False
+        assert Resampler(48000, 48000).identity is True

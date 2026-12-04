@@ -237,7 +237,10 @@ The streaming path keeps 0.6â€“1.6 s of past audio as context, emits only a 200â
 chunk, aligns seams with SOLA, and drops stale chunks instead of growing the queue.
 A silence gate keeps room noise out of the model. The device picker collapses Windows
 API duplicates (WASAPI / MME / DirectSound / WDM-KS) into one physical device per name.
-Status shows input/output level, inference
+The microphone and ear-back device do not need a shared sample rate: a single duplex
+stream is used when both ends agree (and share a host API); otherwise the session opens
+two streams and resamples the monitor path to the output rate. Status shows both rates,
+input/output level, inference
 time, queue depth, underruns and SOLA offset in real time.
 
 For others to hear the result, route the ear-back device into a virtual microphone
