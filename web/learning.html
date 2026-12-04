@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>算法说明 · EasyRVC</title>
 <meta name="description" content="EasyRVC 各功能的算法设计、参数含义与公开 SOTA 对比。" />
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css" />
+<script defer src="/static/vendor/katex/katex.min.js"></script>
 <style>
 :root {
   --bg: #f4f0e7;
@@ -399,7 +399,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
         <rect class="d-node" x="254" y="116" width="240" height="34" rx="6"/>
         <text class="d-sub" x="374" y="138" text-anchor="middle">左上下文覆盖上一块的输出</text>
         <rect class="d-emph" x="494" y="116" width="120" height="34" rx="6"/>
-        <text class="d-title" x="554" y="138" text-anchor="middle">输出 256 ms</text>
+        <text class="d-title" x="554" y="138" text-anchor="middle">输出 320 ms</text>
         <path class="d-arrow" d="M374 70 V112" marker-end="url(#a2)"/>
         <text class="d-label" x="384" y="96">步进 = 320 ms</text>
 
@@ -442,7 +442,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     <div class="formula-row">
       <div>
         <h5>归一化互相关</h5>
-        <div class="tex" data-tex="r(\tau)=\frac{\langle x[\tau:/tau+L],/,y/rangle}{/|x[/tau:/tau+L]/|_2/,/|y/|_2},/quad \tau\in[0,T]" data-display="block"></div>
+        <div class="tex" data-tex="r(\tau)=\frac{\langle x[\tau:\tau+L],\,y\rangle}{\lVert x[\tau:\tau+L]\rVert_2\,\lVert y\rVert_2},\quad \tau\in[0,T]" data-display="block"></div>
         <p style="font-size:12.5px;color:var(--muted);margin:8px 0 0">在候选偏移 <code>τ</code> 上取相关峰；<code>L</code> 是淡化区长度，<code>T</code> 是搜索范围。</p>
       </div>
       <div>

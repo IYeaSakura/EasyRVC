@@ -423,6 +423,32 @@ class TestRecommendedProfile:
         assert payload["recommended"]["stateful_filter"] is True
 
 
+class TestPipelineSignature:
+    def test_converter_keywords_exist_on_the_pipeline(self):
+        """The converter passes these keywords; a missing one breaks startup."""
+        import inspect
+
+        from rvc.infer.pipeline import Pipeline
+
+        params = inspect.signature(Pipeline.pipeline).parameters
+        for name in (
+            "pad_s",
+            "normalize",
+            "speaker_index",
+            "speaker_bank",
+            "pre_filtered",
+            "f0_min",
+            "f0_max",
+            "clip_range",
+            "octave_protect",
+            "index_smoothing",
+            "frame_offset",
+            "embedding_cache",
+            "clear_protect",
+        ):
+            assert name in params, name
+
+
 class TestF0PostProcessing:
     def test_range_clip_marks_outliers_unvoiced(self):
         from rvc.infer.pipeline import _clip_f0_range

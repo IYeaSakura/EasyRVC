@@ -320,6 +320,7 @@ class Pipeline:
         f0_min: int = None,
         f0_max: int = None,
         octave_protect: bool = False,
+        clip_range: bool = True,
     ):
         """
         Estimates the fundamental frequency (F0) of a given audio signal using various methods.
@@ -387,7 +388,8 @@ class Pipeline:
         # human voice and repair the octave-up errors that show up at block
         # edges. Both run before the pitch shift, so the limits refer to the
         # source pitch.
-        f0 = _clip_f0_range(f0, low, high)
+        if clip_range:
+            f0 = _clip_f0_range(f0, low, high)
         if octave_protect:
             f0 = _smooth_and_fix_octave(f0)
 
@@ -623,6 +625,7 @@ class Pipeline:
         frame_offset=None,
         embedding_cache=None,
         clear_protect=0.0,
+        clip_range=True,
     ):
         """
         The main pipeline function for performing voice conversion.
@@ -731,6 +734,7 @@ class Pipeline:
                 f0_min=f0_min,
                 f0_max=f0_max,
                 octave_protect=octave_protect,
+                clip_range=clip_range,
             )
             if metrics is not None:
                 metrics["f0_seconds"] = round(time.perf_counter() - _f0_started, 4)
