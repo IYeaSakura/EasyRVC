@@ -32,6 +32,7 @@
     <nav class="tabs" aria-label="主导航">
       <button class="tab is-active" data-tab="convert">声音转换</button>
       <button class="tab" data-tab="separate">人声分离</button>
+      <button class="tab" data-tab="songs">取歌</button>
       <button class="tab" data-tab="tts">TTS</button>
       <button class="tab" data-tab="research">记录 <span class="tab-count" id="tabCount">0</span></button>
       <button class="tab" data-tab="about">关于</button>
@@ -255,6 +256,48 @@
       </div>
     </section>
 
+    <!-- ============================ 取歌 ============================ -->
+    <section class="tab-panel" id="tab-songs">
+      <div class="page-head"><div><h1>取歌</h1><p>从 B 站、网易云、QQ 音乐、酷狗取一首歌或 MV，用 ffmpeg 抽出 44.1k 立体声 WAV，直接拿去翻唱。</p></div></div>
+      <div class="songs-grid">
+        <section class="panel">
+          <div class="panel-head"><div>搜索</div><span class="panel-note" id="songSourceHint">音源检测中…</span></div>
+          <div class="search-row">
+            <input class="text-input" id="songQuery" type="search" placeholder="歌名 / 歌手 / 或直接粘贴链接" autocomplete="off" />
+            <button class="convert-btn compact-btn" id="songSearchBtn"><span class="convert-btn-main">搜索</span></button>
+          </div>
+          <div class="song-sources" id="songSources"></div>
+          <div class="control-grid two">
+            <div class="field"><label class="field-label">片段起点（秒）</label><input class="text-input" id="songStart" type="number" min="0" step="1" value="0" /><div class="field-hint">0 表示从开头取。</div></div>
+            <div class="field"><label class="field-label">片段时长（秒）</label><input class="text-input" id="songDuration" type="number" min="0" step="1" value="0" /><div class="field-hint">0 表示整首（受 600 秒上限约束）。</div></div>
+          </div>
+          <div class="panel-head sub-head"><div>搜索结果</div><span class="panel-note" id="songResultHint"></span></div>
+          <div class="song-results" id="songResults"><div class="empty-note">输入歌名后开始搜索</div></div>
+        </section>
+        <section class="panel output-panel">
+          <div class="panel-head"><div>取歌结果</div><span class="panel-note">FFMPEG · 44.1kHz</span></div>
+          <div id="songEmpty" class="empty-state"><div class="empty-icon">歌</div><p>搜索后点一首歌开始取</p><small>下载与转码在算力节点完成</small></div>
+          <div id="songProgress" class="tts-progress" hidden><div class="progress-head"><div><h2 id="songStage">准备取歌…</h2></div><span id="songPercent">0%</span></div><div class="progress-track"><div class="progress-fill" id="songFill"></div></div></div>
+          <div id="songResult" hidden>
+            <div class="song-result-head">
+              <div><h2 id="songTitle">—</h2><p id="songMeta">—</p></div>
+              <a class="ghost-btn" id="songSourceLink" href="#" target="_blank" rel="noopener" hidden>原页面 ↗</a>
+            </div>
+            <audio id="songAudio" controls></audio>
+            <div class="song-actions">
+              <a class="download-btn primary-download" id="songDownloadWav" download>下载 WAV</a>
+              <a class="download-btn" id="songDownloadMp3" download>下载 MP3</a>
+              <button class="convert-btn compact-btn" id="songCoverBtn"><span class="convert-btn-main">用于翻唱</span></button>
+            </div>
+            <div class="song-attempts" id="songAttempts"></div>
+            <p class="field-hint">任务 ID <code id="songJobId">—</code> · 已自动选中音源，失败会自动换源重试。</p>
+          </div>
+          <div class="panel-head sub-head"><div>最近取歌</div><button class="ghost-btn" id="songHistoryRefresh" type="button">刷新</button></div>
+          <div class="song-history" id="songHistory"><div class="empty-note">还没有取过歌</div></div>
+        </section>
+      </div>
+    </section>
+
     <!-- ============================ TTS ============================ -->
     <section class="tab-panel" id="tab-tts">
       <div class="page-head"><div><h1>TTS 文转声</h1><p>Edge TTS / Windows SAPI 生成基础人声，再用所选模型转换音色。</p></div></div>
@@ -430,6 +473,6 @@
     <div class="modal-body" id="dialogBody"></div>
   </dialog>
 
-  <script src="/static/app.js?v=3"></script>
+  <script type="module" src="/static/js/main.js?v=4"></script>
 </body>
 </html>

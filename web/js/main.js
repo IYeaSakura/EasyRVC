@@ -1,0 +1,71 @@
+/* Entry point: bind every feature, then decide what to show first. */
+
+import { state } from "./core/state.js";
+import { bindTabs, onTabEnter } from "./nav.js";
+import { bindAuth, loadAuth, showLogin } from "./features/auth.js";
+import {
+  bindConvertControls,
+  bindConvertKeys,
+  bindFileInput,
+  initConvertTab,
+} from "./features/convert.js";
+import { bindModelImport } from "./features/models.js";
+import { bindNodeMode, bindRelay, loadRelay } from "./features/relay.js";
+import { bindRealtime } from "./features/realtime.js";
+import { bindResearch, loadRecentSidebar, loadResearch, refreshStats } from "./features/research.js";
+import { bindSeparation } from "./features/separate.js";
+import { bindSongs, loadSongHistory, loadSongSources } from "./features/songs.js";
+import { bindSystem, loadDebugLogs, loadSystem } from "./features/system.js";
+import { bindTheme } from "./features/theme.js";
+import { bindTts, loadTtsVoices } from "./features/tts.js";
+
+function registerTabHooks() {
+  onTabEnter("research", loadResearch);
+  onTabEnter("about", () => {
+    loadRelay(true);
+    loadDebugLogs();
+  });
+  onTabEnter("tts", loadTtsVoices);
+  onTabEnter("songs", () => {
+    loadSongSources();
+    loadSongHistory();
+  });
+}
+
+async function init() {
+  registerTabHooks();
+  bindTabs();
+  bindTheme();
+  bindAuth();
+  bindModelImport();
+  bindRelay();
+  bindNodeMode();
+  bindSystem();
+  bindConvertControls();
+  bindSeparation();
+  bindFileInput();
+  bindConvertKeys();
+  bindResearch();
+  bindTts();
+  bindRealtime();
+  bindSongs();
+  initConvertTab();
+
+  await loadAuth();
+  if (state.auth.enabled && !state.auth.authenticated) {
+    showLogin();
+    return;
+  }
+  const relay = await loadRelay(true);
+  if (relay?.node_mode) return; // the node lock screen owns the view now
+
+  await loadSystem();
+  await refreshStats();
+  loadRecentSidebar();
+
+  setInterval(() => {
+    if (document.querySelector("#tab-research.is-active")) refreshStats();
+  }, 30000);
+}
+
+document.addEventListener("DOMContentLoaded", init);
