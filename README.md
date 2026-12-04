@@ -7,6 +7,13 @@
 **A local RVC voice workbench** — voice conversion, vocal separation, song fetching and TTS,
 plus an optional public API and a lightweight public relay.
 
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.7%2B-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![License](https://img.shields.io/badge/License-MIT-3DA639)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-4B5563)](#install)
+[![No build step](https://img.shields.io/badge/WebUI-zero%20build-8A2BE2)](web/)
+
 English · [简体中文](README_zh.md)
 
 [GitHub](https://github.com/IYeaSakura/EasyRVC) · [Gitee mirror](https://gitee.com/IYeaSakura/ez-rvc) · [Author](https://sakurain.net)
@@ -250,7 +257,8 @@ Notes:
 
 #### Login credentials (member-only tracks)
 
-Click **login credentials** next to the search bar to give each platform its own cookie:
+**Login credentials** next to the search bar jumps to **Settings → song sources**, where a plain
+form lets you give each platform its own cookie:
 
 | Source | What it fixes |
 |---|---|
@@ -264,6 +272,12 @@ Two ways to provide it — either is fine:
 
 - paste the `k=v; k2=v2` string copied from the browser devtools;
 - give the path to a `cookies.txt` exported by a browser extension.
+
+Every row has a **test** button: it asks the platform itself (Bilibili
+`/x/web-interface/nav`, NetEase `/api/nuser/account/get`; QQ and Kugou get one real search plus a
+cookie-field check) and answers in a second or two with *logged in / cookie expired / missing
+qm_keyst / proxy unreachable*. **A test never saves** — verify first, then hit save. **Test all**
+runs the whole list one by one.
 
 Credentials are stored in `data/song_credentials.json`, local only, never uploaded. Saving takes
 effect immediately — no restart. Each row can be cleared individually, or wipe everything to fall
@@ -280,6 +294,18 @@ The same knobs exist as environment variables for containers / headless setups:
 Edge TTS needs network access, Windows SAPI is fully offline. The generated speech is then
 converted with the selected RVC model.
 
+### Records and history
+
+The record page lists every finished job. Clicking one opens a detail dialog that starts with a
+**preview block**: the original input and the converted output side by side, each with its own
+player, plus the WAV / MP3 buttons there — so you can listen before scrolling into the metrics
+(duration, RTF, F0/inference breakdown, peak VRAM, parameters and the full structured log).
+
+Rows have a checkbox and a per-row delete action, so cleaning up is either **select → delete** or
+**clean up now** with the retention limits from **Settings → Storage**. Deleting removes the record,
+the job folder and the loose files; jobs that are still queued or running are skipped rather than
+silently killed.
+
 ### Theme
 
 The sun / moon button in the top bar switches light and dark. It follows the system on first
@@ -294,22 +320,56 @@ Everything configurable now lives in **Settings**, with a section nav on the lef
 | Section | What is in it |
 |---|---|
 | Start | Interface level, live overview (models / device / separation / sources), three-step guide |
-| Voice models | Scan results for `models/`, import `.pth` + optional `.index` |
-| Song sources | Per-platform status, button to open the credential dialog |
+| Voice models | Scan results for `models/`, import `.pth` + optional `.index`, **recommended components** downloader |
+| Song sources | Per-platform status plus the cookie / proxy form with per-row **test** |
 | Relay | Relay URL, agent token, start / stop / test |
 | Runtime | GPU, CUDA, PyTorch, FAISS, API keys |
+| Storage | Retention by days / size, current usage, clean up now |
 | API & debug | Endpoint list and debug log (expert level only) |
 | About | Version, repository links, model licensing |
 
 The **新手 / 专业** switch in the top bar controls how much of the UI you see:
 
 - **新手 (beginner)** — the conversion page keeps only pitch and index rate; everything else stays
-  at the model's recommended values. F0 method, repeats, segmentation, protect and RMS mix are
-  folded away, and the API/debug section is hidden from Settings.
+  at the model's recommended values. F0 method, segmentation, protect and RMS mix are folded away,
+  and the API/debug section is hidden from Settings.
 - **专业 (expert)** — every parameter is visible and the advanced block is expanded by default.
 
 The level and the last settings section you visited are remembered in `localStorage`, so a refresh
 keeps you where you were.
+
+### Recommended components
+
+![Recommended components](docs/settings.png)
+
+**Settings → Voice models → recommended components** lists the five files this project actually
+uses, with size and install state:
+
+| Id | What it is | Size |
+|---|---|---|
+| `pth` | FeiyuVoice RVC v2 weights | 52.6 MB |
+| `index` | FeiyuVoice retrieval index | 30.5 MB |
+| `contentvec` | ContentVec encoder (voice conversion without it is impossible) | 180.4 MB |
+| `rmvpe` | RMVPE pitch estimator (best F0 method) | 172.8 MB |
+| `separator` | Demucs `htdemucs` weights for vocal separation | 80.2 MB |
+
+One **download all missing** button starts a single background thread: files resume from where
+they stopped, mirrors are tried in order (`hf-mirror.com` first, then ModelScope; set
+`EASYRVC_HF_ENDPOINT=https://huggingface.co` to go direct), and each SHA-256 is checked before a
+file counts as installed. Progress, speed and the current mirror are polled from
+`GET /api/models/assets` while the WebUI is open; closing the tab does not stop the download, and
+the same manifest backs `python scripts/download_models.py`.
+
+### Storage and cleanup
+
+**Settings → Storage** keeps the history folder from growing without bound:
+
+- **max age** (default **7 days**) and **max size** (default **1 GB**); whichever limit is hit
+  first triggers cleanup, oldest records first;
+- `0` disables one of the two limits;
+- a sweep runs every 10 minutes in the background and right after each job, and **clean up now**
+  forces one;
+- running or queued jobs are never touched, only finished records and their folders.
 
 ---
 
@@ -581,7 +641,6 @@ index_rate=0.3
 protect=0.33
 rms_mix=1.0
 f0_method=rmvpe|yin
-runs=1
 keep_accompaniment=true|false
 segment_seconds=0|30|60|90|120
 segment_action=merge|separate
@@ -591,8 +650,7 @@ model_id=feiyu
 ```
 
 Default is **60 s / merge**. `merge` writes one file; `separate` also writes per-segment files
-(`metrics.segment_files`, `GET /api/jobs/{id}/segments/{index}/audio`). `runs` accepts 1–9 for
-repeated benchmarks.
+(`metrics.segment_files`, `GET /api/jobs/{id}/segments/{index}/audio`).
 
 ### Vocal separation
 
@@ -639,9 +697,17 @@ In public mode `GET` needs `read`; changing, starting and testing need `admin`.
 ```text
 GET  /api/models
 POST /api/models/import
+GET  /api/models/assets
+POST /api/models/assets/download
+POST /api/models/assets/cancel
 ```
 
-### Jobs
+`GET /api/models/assets` returns the recommended-component manifest with `installed` flags and live
+download progress; `POST /api/models/assets/download` takes `{"ids":["contentvec","rmvpe"]}` (empty
+list = everything missing) and starts the background downloader; `cancel` stops it. All three need
+`admin` scope in public mode.
+
+### Jobs and history
 
 ```text
 GET  /api/jobs/{id}
@@ -656,11 +722,41 @@ POST /api/jobs/{id}/convert
 GET  /api/history
 GET  /api/stats
 GET  /api/history.csv
-DELETE /api/history
+DELETE /api/history/{job_id}
+POST /api/history/delete
+POST /api/history/cleanup
+GET  /api/settings/retention
+PUT  /api/settings/retention
 ```
 
 `POST /api/jobs/{id}/convert` takes any finished job (a fetched song, a separation result) as the
 input of a new conversion — no re-upload. The form fields are the same as `/api/convert`.
+
+History maintenance:
+
+```bash
+# one record plus its folder
+curl -X DELETE http://127.0.0.1:7860/api/history/3f2a91c0
+# -> {"ok":true,"id":"3f2a91c0","freed_bytes":1823421}
+
+# a batch; unknown or still-running ids are skipped, not fatal
+curl -X POST http://127.0.0.1:7860/api/history/delete \
+  -H "Content-Type: application/json" -d '{"ids":["3f2a91c0","8b71d4e2"]}'
+# -> {"ok":true,"removed":2,"skipped":0,"freed_bytes":3646842}
+
+# current limits + disk usage
+curl http://127.0.0.1:7860/api/settings/retention
+# -> {"ok":true,"days":7.0,"max_mb":1024.0,"jobs":42,"bytes":334178304}
+
+# retention: whichever limit is hit first wins, 0 disables a limit; sweeps right away
+curl -X PUT http://127.0.0.1:7860/api/settings/retention \
+  -H "Content-Type: application/json" -d '{"days":7,"max_mb":1024}'
+# -> {"ok":true,"days":7.0,"max_mb":1024.0,"jobs":12,"bytes":98765432,
+#     "sweep":{"removed":30,"freed_bytes":235412872,"kept":12,...}}
+
+# force a sweep now (same rules as the background one)
+curl -X POST http://127.0.0.1:7860/api/history/cleanup
+```
 
 ### Get song
 
@@ -672,6 +768,7 @@ GET  /api/songs/history
 GET  /api/songs/credentials
 PUT  /api/songs/credentials
 DELETE /api/songs/credentials
+POST /api/songs/credentials/test
 ```
 
 ```bash
@@ -701,6 +798,11 @@ curl -X PUT http://127.0.0.1:7860/api/songs/credentials \
 # an empty string clears the field and falls back to the env var
 curl -X PUT http://127.0.0.1:7860/api/songs/credentials \
   -H "Content-Type: application/json" -d '{"qq":""}'
+
+# test without saving; omit value to test whatever is in effect
+curl -X POST http://127.0.0.1:7860/api/songs/credentials/test \
+  -H "Content-Type: application/json" -d '{"id":"netease","value":"MUSIC_U=xxx"}'
+# -> {"ok":true,"result":{"ok":true,"level":"vip","message":"...","elapsed_ms":475}}
 ```
 
 ## Logs and research data
@@ -713,14 +815,16 @@ Every job carries a structured log:
   "elapsed_s": 12.3456,
   "stage": "inference",
   "level": "info",
-  "message": "segment 1/1 · run 1/1: vocoder inference 100%"
+  "message": "第 1/2 段 · 声码器推理 57%"
 }
 ```
+
+Progress lines carry a percentage: `Demucs 分离人声 / 伴奏 · 42%`, `第 1/2 段 · 提取音高并转换…`.
 
 Read it in the WebUI (under the progress bar, or job detail → run log), via
 `GET /api/jobs/{id}/logs`, or from the CSV `log_count` / `last_log` columns.
 
-SQLite lives in `data/easyrvc.db`; one run is one CSV row.
+SQLite lives in `data/easyrvc.db`; one job is one CSV row.
 
 ### Debug logging
 
@@ -764,10 +868,15 @@ The relay uses `RELAY_LOG_LEVEL=DEBUG` and writes `RELAY_DATA/relay.log`.
 | `EASYRVC_NETEASE_COOKIES` | empty | NetEase cookie (`MUSIC_U` …), member bitrate |
 | `EASYRVC_KUGOU_COOKIES` | empty | Kugou cookie, some member tracks |
 | `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` for verbose troubleshooting |
+| `EASYRVC_RETENTION_DAYS` | `7` | initial history retention in days; `0` = no age limit |
+| `EASYRVC_RETENTION_MB` | `1024` | initial history size cap in MB; `0` = no size limit |
+| `EASYRVC_HF_ENDPOINT` | `https://hf-mirror.com` | mirror root for the component downloader |
 | `TORCH_HOME` | `./.cache/torch` | Demucs cache |
 
-The five song entries can also be edited in **Get song → login credentials**; what the WebUI saves
-in `data/song_credentials.json` takes precedence over the environment.
+The two retention values are only the *initial* policy; once you save them in **Settings → Storage**
+the JSON at `data/retention.json` wins. The five song entries can also be edited in
+**Settings → song sources**; what the WebUI saves in `data/song_credentials.json` takes precedence
+over the environment.
 
 ### Relay
 
@@ -775,6 +884,9 @@ in `data/song_credentials.json` takes precedence over the environment.
 |---|---|
 | `RELAY_API_KEYS` | client keys, comma separated |
 | `RELAY_AGENT_TOKEN` | registration / claim token |
+
+A filled-in template for a public deployment lives in
+[`docs/remote.env.example`](docs/remote.env.example).
 | `RELAY_PUBLIC_URL` | the public URL |
 | `RELAY_DATA` | SQLite + job files |
 | `RELAY_MAX_UPLOAD_MB` | client upload cap |
@@ -864,7 +976,7 @@ If it still hangs, check the agent log, the local conversion queue and the relay
 
 ### A member-only track still fails
 
-Open **Get song → login credentials** and fill the cookie for that platform. VIP tracks on
+Open **Settings → song sources** (or the *login credentials* button on the get-song tab) and fill the cookie for that platform. VIP tracks on
 NetEase/QQ often have no direct URL for anonymous clients — with a logged-in cookie most of them
 do, and otherwise the fetch falls back to Bilibili automatically.
 
@@ -894,8 +1006,8 @@ app/                 FastAPI backend
     model_routes.py  model listing and import
     relay_routes.py  relay node + realtime control
     convert_routes.py convert / separate / TTS / convert-an-existing-job
-    song_routes.py   song search, fetch, history, credentials
-    job_routes.py    job lookup, downloads, records, stats
+    song_routes.py   song search, fetch, history, credentials, probe
+    job_routes.py    job lookup, downloads, records, stats, retention
   services/          business layer
     conversion.py    ConversionSettings: the single validation entry point
     uploads.py       UploadService: streaming save + duration check
@@ -911,6 +1023,7 @@ app/                 FastAPI backend
     media.py         ffmpeg: 44.1k WAV / clipping / MP3
     http.py ytdlp.py HTTP, cookie and download helpers
     credentials.py   per-source cookie / proxy, editable from the WebUI
+    probe.py         "does this cookie still work?" — backs the test button
     service.py       SongService: ranking, download, fallback, transcode
   auth.py            login / API keys
   relay_node.py      relay config + agent subprocess
@@ -922,6 +1035,7 @@ web/                 WebUI: plain HTML/CSS/JS, no build step, ES modules
   js/core/           dom / format / api / toast / state / waveform / logs
   js/features/       theme auth system models controls prefs level convert
                      separate songs tts realtime relay research settings
+                     credentials assets
   theme.css          light / dark theme layer
 relay/               public relay and local agent
   server.py          relay wiring (middleware / lifespan)
@@ -935,26 +1049,64 @@ vendor/rvc/          Applio RVC inference core
 scripts/             model / launcher / key scripts
 models/              weights and model.json
 assets/base/         ContentVec, RMVPE
-docs/                screenshots and remote-deployment docs
+docs/                screenshots and example env files
 tests/               pytest suite (no GPU needed)
 data/                SQLite, jobs, logs (created at runtime)
 ```
 
 ## Models and licensing
 
-Bundled / downloadable voices:
+EasyRVC is a small local RVC lab. It is **not affiliated with** the FeiyuVoice model authors, the
+RVC Project or Applio, and it grants no rights beyond the ones below.
+
+### Voices
+
+Bundled / downloadable:
 
 - FeiyuVoice (大肥鱼)
 - Furina, Nahida, Sparkle, Elysia, March 7th
 - Hu Tao, Yae Miko
 - Mao Bailing, Shimeng, Liang Zhiro, Yangyang
 
-Weights are not committed to git. Licensing:
+Weights are **not** committed to git — they are downloaded by
+`python scripts/download_models.py` or the Settings page. Licensing:
 
-- Feiyu: personal, non-commercial only;
-- anime models: CC-BY-NC 4.0, character/voice rights belong to their owners;
-- Richopera models: personal non-commercial, no redistribution, credit the model card when publishing;
-- Demucs `htdemucs` weights follow the upstream research / non-commercial terms;
-- the EasyRVC application code: MIT.
+- **FeiyuVoice-RVC v2 (W61)** by Esmerubphire and FeiyuVoice contributors
+  ([Hugging Face](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC),
+  [ModelScope](https://modelscope.cn/models/Esmerubphire/FeiyuVoice-RVC)): the model repository's
+  own `NOTICE.md` states that **no blanket open-source or commercial licence is granted** for the
+  weights, the retrieval index, the character identity, the source recordings or locally authored
+  material. Treat it as **personal, non-commercial use only**. The original voice source is Bilibili
+  creator **星落落_oi** (<https://space.bilibili.com/30584746/>); their authorisation covers the
+  model training, as documented in the model package's `COPYRIGHT.md`. The downloaded files live in
+  `models/feiyu/` next to the upstream `NOTICE.md`, `COPYRIGHT.md` and `README.md`;
+- anime models: CC-BY-NC 4.0, character / voice rights belong to their owners;
+- Richopera models: personal non-commercial, no redistribution, credit the model card when
+  publishing;
+- Demucs `htdemucs` weights follow the upstream research / non-commercial terms.
 
-See `models/feiyu/NOTICE.md`, `models/anime/NOTICE.md`, `models/extra/*/NOTICE.md` and `NOTICE.md`.
+### Code and pretrained components
+
+- **EasyRVC application code**: MIT, see [LICENSE](LICENSE);
+- **Applio** RVC inference code: MIT, <https://github.com/IAHispano/Applio>. A trimmed copy lives in
+  `vendor/rvc/`, the upstream licence in `vendor/LICENSE-Applio.txt`;
+- **RVC Project**: <https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI>;
+- **ContentVec** encoder: <https://github.com/auspicious3000/contentvec>;
+- **RMVPE** pitch estimator: <https://github.com/yxlllc/RMVPE>;
+- **FAISS**, **PyTorch**, **Transformers**, **FastAPI**, **miniaudio**, **lameenc**,
+  **yt-dlp**: their own licences apply;
+- **Demucs** separation code is MIT; the `htdemucs` weights are distributed by Meta for
+  research / non-commercial use — check the upstream terms before commercial use;
+- **Edge TTS** is a client for Microsoft's online speech service; **Windows SAPI** uses locally
+  installed voices. Their service / voice terms apply on top of this project's licence.
+
+Weights and code licences are separate: an MIT runtime does not make the voice models MIT.
+
+Per-model details: `models/feiyu/NOTICE.md`, `models/anime/NOTICE.md`, `models/extra/*/NOTICE.md`.
+
+### No warranty
+
+A research and experimentation tool. Output quality depends on the input recording, the model,
+pitch settings and hardware. **Do not use it to impersonate people or to create deceptive audio.**
+You are responsible for obtaining consent from the voice owner and for complying with applicable
+law.

@@ -6,6 +6,13 @@
 
 **本地 RVC 声音工作台**：声音转换、人声分离、取歌、TTS，以及可选的公网 API 与中转节点。
 
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.7%2B-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![License](https://img.shields.io/badge/License-MIT-3DA639)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-4B5563)](#本地安装)
+[![No build step](https://img.shields.io/badge/WebUI-%E9%9B%B6%E6%9E%84%E5%BB%BA-8A2BE2)](web/)
+
 简体中文 · [English](README.md)
 
 > GitHub：<https://github.com/IYeaSakura/EasyRVC>
@@ -252,7 +259,7 @@ license=个人非商业
 
 #### 登录凭据（取 VIP 曲目）
 
-点搜索栏右侧的 **登录凭据**，可以给每个音源单独填 Cookie：
+取歌页搜索栏右侧的 **登录凭据** 会跳到 **设置 → 取歌音源**，那里是一张表单，可以给每个音源单独填 Cookie：
 
 | 音源 | 能解决什么 |
 |---|---|
@@ -267,8 +274,13 @@ license=个人非商业
 - 直接粘贴浏览器 DevTools 里复制的 `k=v; k2=v2` 字符串；
 - 填浏览器插件导出的 `cookies.txt` 路径。
 
+每行右侧都有 **测试**：它用平台自己的接口验一次（B 站 `/x/web-interface/nav`、网易云
+`/api/nuser/account/get`；QQ 与酷狗则用一次真实搜索加 Cookie 字段检查），几秒内告诉你
+「已登录 / Cookie 过期 / 缺少 qm_keyst / 代理不可达」。**测试不会保存**，确认有效再点保存，
+「测试全部」会逐个跑一遍。
+
 凭据保存在 `data/song_credentials.json`，只在本机，不会上传；保存后立即生效，不用重启。
-弹窗里能单独清除某一项，也可以「全部清空」回退到环境变量。
+表单里能单独清除某一项，也可以「全部清空」回退到环境变量。
 
 同样的东西也可以用环境变量配置（适合容器 / 无 UI 场景）：
 `EASYRVC_BILI_COOKIES`、`EASYRVC_QQ_COOKIES`、`EASYRVC_NETEASE_COOKIES`、
@@ -279,6 +291,16 @@ license=个人非商业
 ![EasyRVC TTS](docs/tts.png)
 
 边缘 TTS 需要联网；Windows SAPI 完全离线。TTS 生成基础语音后，再走所选模型的 RVC 音色转换。
+
+### 记录与历史
+
+记录页列出所有已完成任务。点开某条后，详情对话框最前面是**试听区**：左边原始输入、右边转换结果，
+各自带播放器，WAV / MP3 下载按钮就在旁边 —— 先听后看，不用滚到底部再往上找。再往下才是
+时长、RTF、F0 / 推理耗时、显存峰值、参数和完整结构化日志。
+
+每行带复选框和单行删除，所以清理要么「勾选 → 批量删除」，要么用「立即清理」按
+**设置 → 存储与清理** 的限额扫一遍。删除会同时删掉记录、任务目录和散落文件；排队中或运行中的
+任务会被跳过，而不是悄悄杀掉。
 
 ### 主题
 
@@ -293,20 +315,49 @@ license=个人非商业
 | 分区 | 内容 |
 |---|---|
 | 起步 | 界面档位、当前状态（模型 / 设备 / 分离 / 音源）、三步上手 |
-| 音色模型 | `models/` 扫描结果、导入 `.pth` + 可选 `.index` |
-| 取歌音源 | 各平台状态、打开登录凭据 |
+| 音色模型 | `models/` 扫描结果、导入 `.pth` + 可选 `.index`、**推荐组件**下载 |
+| 取歌音源 | 各平台状态，以及带「测试」按钮的 Cookie / 代理表单 |
 | 中转节点 | Relay 地址、Agent Token、启动 / 停止 / 测试 |
 | 运行环境 | GPU、CUDA、PyTorch、FAISS 检测与 API 密钥 |
+| 存储与清理 | 按天数 / 大小保留、当前占用、立即清理 |
 | 接口与调试 | 接口清单与调试日志（仅专业档可见） |
 | 关于 | 版本、仓库地址、模型授权 |
 
 顶栏的 **新手 / 专业** 开关控制信息密度：
 
-- **新手**：转换台只留音高与索引率，其余参数沿用模型推荐值；F0 算法、重复运行、分段策略、
-  保护率、音量包络全部折叠，设置里的「接口与调试」也会隐藏；
+- **新手**：转换台只留音高与索引率，其余参数沿用模型推荐值；F0 算法、分段策略、保护率、
+  音量包络全部折叠，设置里的「接口与调试」也会隐藏；
 - **专业**：全部参数可见，高级参数默认展开。
 
 档位和上次停留的分区都记在 `localStorage`，刷新页面不会跳回去。
+
+### 推荐组件
+
+![EasyRVC 设置](docs/settings.png)
+
+**设置 → 音色模型 → 推荐组件** 列出本项目真正会用到的 5 个文件，标注大小与安装状态：
+
+| id | 是什么 | 大小 |
+|---|---|---|
+| `pth` | 大肥鱼 RVC v2 权重 | 52.6 MB |
+| `index` | 大肥鱼检索索引 | 30.5 MB |
+| `contentvec` | ContentVec 编码器（缺了无法转换） | 180.4 MB |
+| `rmvpe` | RMVPE 音高提取（最佳 F0 算法） | 172.8 MB |
+| `separator` | Demucs `htdemucs` 分离权重 | 80.2 MB |
+
+「下载缺失组件」会在后台起一条线程：断点续传、按顺序换镜像（先 `hf-mirror.com`，再
+ModelScope；设 `EASYRVC_HF_ENDPOINT=https://huggingface.co` 可直连），每个文件下载完都校验
+SHA-256 才算装好。页面打开时轮询 `GET /api/models/assets` 显示进度、速度与当前镜像；关掉标签页
+不会中断下载。命令行 `python scripts/download_models.py` 用的是同一份清单。
+
+### 存储与清理
+
+**设置 → 存储与清理** 避免历史目录无限膨胀：
+
+- **最长保存**（默认 **7 天**）与 **最大占用**（默认 **1 GB**），谁先触发就按最久远的先删；
+- 其中一项填 `0` 表示不限制该项；
+- 后台每 10 分钟扫一次，每个任务结束后也会扫；「立即清理」可以手动触发；
+- 排队中 / 运行中的任务不会被删，只清理已完成记录及其目录。
 
 ---
 
@@ -617,8 +668,6 @@ docker run -d --name easyrvc-relay \
 - 不需要 GPU；
 - 公网只需 Caddy/Nginx 终止 HTTPS，8080 保持本机监听。
 
-详细说明：[relay/README.md](relay/README.md)
-
 ### 5. 本地算力节点
 
 本地照常安装 EasyRVC、下载模型、启动：
@@ -718,9 +767,12 @@ GET  /agent/poll?wait=20
 GET  /agent/jobs/{id}/input
 POST /agent/jobs/{id}/heartbeat
 POST /agent/jobs/{id}/progress
+POST /agent/jobs/{id}/result
 POST /agent/jobs/{id}/complete
 POST /agent/jobs/{id}/fail
 ```
+
+`/result` 回传 JSON（`song_search` 用它），`/complete` 回传文件（WAV / MP3 / 分段）。
 
 Agent Token 放在：
 
@@ -831,7 +883,6 @@ index_rate=0.3
 protect=0.33
 rms_mix=1.0
 f0_method=rmvpe|yin
-runs=1
 keep_accompaniment=true|false
 segment_seconds=0|30|60|90|120
 segment_action=merge|separate
@@ -840,7 +891,7 @@ accompaniment_gain_db=0
 model_id=feiyu
 ```
 
-默认分段是 **60 秒 / merge**。`merge` 只输出合并后的整首；`separate` 在整首之外再写出每段文件（`metrics.segment_files` / `/api/jobs/{id}/segments/{index}/audio`）。`runs` 可取 1–9，用于重复基准测试。
+默认分段是 **60 秒 / merge**。`merge` 只输出合并后的整首；`separate` 在整首之外再写出每段文件（`metrics.segment_files` / `/api/jobs/{id}/segments/{index}/audio`）。
 
 ### 人声分离
 
@@ -892,9 +943,16 @@ POST /api/relay/test
 ```text
 GET  /api/models
 POST /api/models/import
+GET  /api/models/assets
+POST /api/models/assets/download
+POST /api/models/assets/cancel
 ```
 
-### 任务
+`GET /api/models/assets` 返回推荐组件清单，带 `installed` 标记与实时下载进度；
+`POST /api/models/assets/download` 接 `{"ids":["contentvec","rmvpe"]}`（空数组 = 所有缺失项），
+在后台线程里下载；`cancel` 停止。公网模式下这三个接口都需要 `admin`。
+
+### 任务与历史
 
 ```text
 GET  /api/jobs/{id}
@@ -909,11 +967,41 @@ POST /api/jobs/{id}/convert
 GET  /api/history
 GET  /api/stats
 GET  /api/history.csv
-DELETE /api/history
+DELETE /api/history/{job_id}
+POST /api/history/delete
+POST /api/history/cleanup
+GET  /api/settings/retention
+PUT  /api/settings/retention
 ```
 
 `POST /api/jobs/{id}/convert` 用一条已完成任务（取歌结果、分离结果都行）作为输入新建转换，
 不需要重新上传音频，参数与 `/api/convert` 相同（表单）。
+
+历史维护：
+
+```bash
+# 单条删除（连目录一起删）
+curl -X DELETE http://127.0.0.1:7860/api/history/3f2a91c0
+# -> {"ok":true,"id":"3f2a91c0","freed_bytes":1823421}
+
+# 批量删除；不存在或还在跑的 id 会被跳过，不会整体失败
+curl -X POST http://127.0.0.1:7860/api/history/delete \
+  -H "Content-Type: application/json" -d '{"ids":["3f2a91c0","8b71d4e2"]}'
+# -> {"ok":true,"removed":2,"skipped":0,"freed_bytes":3646842}
+
+# 当前限额与占用
+curl http://127.0.0.1:7860/api/settings/retention
+# -> {"ok":true,"days":7.0,"max_mb":1024.0,"jobs":42,"bytes":334178304}
+
+# 保存限额，谁先触发谁生效；填 0 表示该项不限制；保存后立即扫一次
+curl -X PUT http://127.0.0.1:7860/api/settings/retention \
+  -H "Content-Type: application/json" -d '{"days":7,"max_mb":1024}'
+# -> {"ok":true,"days":7.0,"max_mb":1024.0,"jobs":12,"bytes":98765432,
+#     "sweep":{"removed":30,"freed_bytes":235412872,"kept":12,...}}
+
+# 手动触发一次清理（规则与后台一致）
+curl -X POST http://127.0.0.1:7860/api/history/cleanup
+```
 
 ### 取歌
 
@@ -925,6 +1013,7 @@ GET  /api/songs/history
 GET  /api/songs/credentials
 PUT  /api/songs/credentials
 DELETE /api/songs/credentials
+POST /api/songs/credentials/test
 ```
 
 搜索：
@@ -958,6 +1047,11 @@ curl -X PUT http://127.0.0.1:7860/api/songs/credentials \
 # 传空字符串 = 清除该项，回退到环境变量
 curl -X PUT http://127.0.0.1:7860/api/songs/credentials \
   -H "Content-Type: application/json" -d '{"qq":""}'
+
+# 只测试不保存：省略 value 就测当前生效的值
+curl -X POST http://127.0.0.1:7860/api/songs/credentials/test \
+  -H "Content-Type: application/json" -d '{"id":"netease","value":"MUSIC_U=xxx"}'
+# → {"ok":true,"result":{"ok":true,"level":"vip","message":"网易云已登录：…","elapsed_ms":475}}
 ```
 
 ---
@@ -1030,15 +1124,22 @@ Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`
 | `EASYRVC_SONG_SOURCES` | `bilibili,netease,qq,kugou` | 启用的音源 |
 | `EASYRVC_SONG_DOWNLOAD_MB` | `200` | 单次取歌下载上限（字节预算） |
 | `EASYRVC_SONG_PROXY` | 空 | 取歌走的 HTTP 代理，如 `http://127.0.0.1:7890` |
-| — | — | 以上 5 项都能在「取歌 → 登录凭据」里改，保存到 `data/song_credentials.json` 且优先于环境变量 |
+| — | — | 以上 5 项都能在「设置 → 取歌音源」里改，保存到 `data/song_credentials.json` 且优先于环境变量 |
 | `EASYRVC_BILI_COOKIES` | 空 | B 站 Cookie（`cookies.txt` 路径或 `SESSDATA=...`） |
 | `EASYRVC_QQ_COOKIES` | 空 | QQ 音乐 Cookie，VIP 曲目需要 |
 | `EASYRVC_NETEASE_COOKIES` | 空 | 网易云 Cookie（`MUSIC_U` 等），会员音质需要 |
 | `EASYRVC_KUGOU_COOKIES` | 空 | 酷狗 Cookie，部分会员曲目需要 |
 | `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` 输出详细排障日志 |
+| `EASYRVC_RETENTION_DAYS` | `7` | 历史保留天数初始值，`0` 表示不限 |
+| `EASYRVC_RETENTION_MB` | `1024` | 历史占用上限初始值（MB），`0` 表示不限 |
+| `EASYRVC_HF_ENDPOINT` | `https://hf-mirror.com` | 组件下载的镜像根地址 |
 | `TORCH_HOME` | `./.cache/torch` | Demucs 缓存 |
 
+两个保留值只是**初始**策略；在「设置 → 存储与清理」保存过之后，以 `data/retention.json` 为准。
+
 ### Relay
+
+完整模板见 [`docs/remote.env.example`](docs/remote.env.example)。
 
 | 变量 | 说明 |
 |---|---|
@@ -1163,8 +1264,8 @@ app/                 FastAPI 后端
     model_routes.py  模型列表与导入
     relay_routes.py  中转节点与实时变声控制
     convert_routes.py 转换 / 分离 / TTS / 用结果再转换
-    song_routes.py   取歌搜索、取歌、取歌历史
-    job_routes.py    任务查询、文件下载、记录与统计
+    song_routes.py   取歌搜索、取歌、取歌历史、凭据探测
+    job_routes.py    任务查询、文件下载、记录统计与保留策略
   services/          业务服务层
     conversion.py    ConversionSettings：唯一的转换参数校验入口
     uploads.py       UploadService：流式落盘 + 时长校验
@@ -1180,6 +1281,7 @@ app/                 FastAPI 后端
     media.py         ffmpeg 抽取 44.1k WAV / 切片 / MP3
     http.py ytdlp.py 网络与 Cookie 工具
     credentials.py   音源 Cookie / 代理（WebUI 可改，优先于环境变量）
+    probe.py         凭据有效性探测（设置页「测试」按钮的后端）
     service.py       SongService：搜索排序、下载、换源、转码
   auth.py            登录 / API Key
   relay_node.py      算力节点 Relay 配置与 Agent 子进程
@@ -1191,6 +1293,7 @@ web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
   js/core/           dom / format / api / toast / state / waveform / logs
   js/features/       theme auth system models controls prefs level convert
                      separate songs tts realtime relay research settings
+                     credentials assets 登录凭据表单 / 组件下载
   theme.css          浅色/深色主题层
 relay/               公网 Relay 与本地 Agent
   server.py          Relay 装配（中间件 / 生命周期）
@@ -1204,7 +1307,7 @@ vendor/rvc/          Applio RVC 推理核心
 scripts/             模型/启动/推送/密钥脚本
 models/              模型权重与 model.json
 assets/base/         ContentVec、RMVPE
-docs/                截图与远程部署文档
+docs/                截图与示例环境变量
 tests/               单元测试（pytest，无需 GPU）
 data/                SQLite、任务、日志（运行时生成）
 ```
@@ -1213,21 +1316,51 @@ data/                SQLite、任务、日志（运行时生成）
 
 ## 模型与授权
 
-当前可用模型：
+EasyRVC 是一个本地小工具，与 FeiyuVoice 模型作者、RVC Project、Applio 均无隶属关系，除下列条款外
+也不额外授予任何权利。
+
+### 音色模型
+
+当前可用：
 
 - 大肥鱼 FeiyuVoice
 - 芙宁娜、纳西妲、花火、爱莉希雅、三月七
 - 胡桃、八重神子
 - 猫白灵、诗萌、梁芷柔、秧秧
 
-模型权重不提交 Git。授权：
+模型权重**不提交 Git**，由 `python scripts/download_models.py` 或设置页「推荐组件」下载。授权：
 
-- 大肥鱼：仅个人、非商业；
+- **FeiyuVoice-RVC v2（W61）**，作者 Esmerubphire 与 FeiyuVoice 贡献者
+  （[Hugging Face](https://huggingface.co/Esmerubphire/FeiyuVoice-RVC)、
+  [ModelScope](https://modelscope.cn/models/Esmerubphire/FeiyuVoice-RVC)）：模型仓库自带的
+  `NOTICE.md` 明确声明**不对权重、检索索引、角色形象、原始录音或本地创作材料授予任何开源或商用
+  许可**。因此该模型**仅限个人非商业使用**。原始声音来自 B 站 UP 主 **星落落_oi**
+  （<https://space.bilibili.com/30584746/>），其授权覆盖模型训练，见模型包内 `COPYRIGHT.md`。
+  下载后的文件位于 `models/feiyu/`，与上游 `NOTICE.md`、`COPYRIGHT.md`、`README.md` 放在一起；
 - 二次元模型：CC-BY-NC 4.0，角色/语音版权归原权利方；
 - Richopera 模型：个人非商业，禁止二次配布，发布作品需按模型卡署名；
-- Demucs `htdemucs` 权重按上游研究/非商业条款使用；
-- EasyRVC 应用代码：MIT。
+- Demucs `htdemucs` 权重按上游研究/非商业条款使用。
 
-详见 `models/feiyu/NOTICE.md`、`models/anime/NOTICE.md`、`models/extra/*/NOTICE.md` 与 `NOTICE.md`。
+### 代码与预训练组件
 
-更深入的 Relay 部署与协议说明见 [docs/REMOTE.md](docs/REMOTE.md)。
+- **EasyRVC 应用代码**：MIT，见 [LICENSE](LICENSE)；
+- **Applio** RVC 推理代码：MIT，<https://github.com/IAHispano/Applio>；精简副本在 `vendor/rvc/`，
+  上游许可在 `vendor/LICENSE-Applio.txt`；
+- **RVC Project**：<https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI>；
+- **ContentVec** 编码器：<https://github.com/auspicious3000/contentvec>；
+- **RMVPE** 音高提取：<https://github.com/yxlllc/RMVPE>；
+- **FAISS**、**PyTorch**、**Transformers**、**FastAPI**、**miniaudio**、**lameenc**、**yt-dlp**
+  各自遵循其自身许可；
+- **Demucs** 分离代码为 MIT，`htdemucs` 预训练权重由 Meta 以研究/非商业用途发布，商用前请自行
+  核对上游条款；
+- **Edge TTS** 是微软在线语音服务的客户端，**Windows SAPI** 使用本机已安装的语音；其服务与
+  语音条款叠加适用于本项目许可。
+
+权重许可与代码许可是两件事：MIT 的运行时不会让音色模型变成 MIT。
+
+各模型细则见 `models/feiyu/NOTICE.md`、`models/anime/NOTICE.md`、`models/extra/*/NOTICE.md`。
+
+### 免责
+
+这是一个研究与实验工具，输出质量取决于输入录音、模型、音高参数与硬件。**请勿用于冒充他人或
+制造误导性音频**；取得声音权利方同意并遵守当地法律由使用者自行负责。
