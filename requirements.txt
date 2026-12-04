@@ -17,3 +17,6 @@ psutil>=5.9
 demucs>=4.0
 sounddevice>=0.5
 edge-tts>=7.0
+# Get-song: Bilibili/MV downloads go through yt-dlp. Optional at runtime — the
+# node reports the Bilibili source as unavailable when it is missing.
+yt-dlp>=2024.8

@@ -40,6 +40,7 @@
 | **声音转换 · 纯人声** | 干声 | RVC → WAV |
 | **声音转换 · 歌曲** | 带 BGM 的歌 | Demucs 分离 → 逐段 RVC → 混回伴奏 |
 | **人声分离** | 歌曲 | 只输出人声 WAV + 伴奏 WAV，不加载 RVC |
+| **取歌** | 歌名 / 歌手 / 链接 | B 站、网易云、QQ 音乐、酷狗搜索下载 → ffmpeg 抽取 44.1k 立体声 WAV |
 | **TTS** | 文本 | Edge TTS / Windows SAPI → RVC 音色转换 |
 
 其他能力：
@@ -49,6 +50,8 @@
 - 每个模型有推荐参数，手动调整后按模型记忆；
 - A/B 试听、WAV/MP3、分段下载；
 - 任务耗时、RTF、F0/推理拆分、峰值显存、结构化日志；
+- 取歌结果一键「用于翻唱」，不需要重新上传；
+- 取歌失败自动换源重试（如网易云 VIP 曲目 → B 站同曲视频）；
 - 浅色 / 深色主题；
 - 公网登录、API 密钥；
 - 公网 Relay + 本地主动轮询，不需要给本地开入站端口。
@@ -211,6 +214,25 @@ license=个人非商业
 4. 完成后分别下载 **人声 WAV** 和 **伴奏 WAV**。
 
 这一步不会加载 RVC 模型，只运行 Demucs。
+
+### 取歌
+
+1. 打开「取歌」；
+2. 输入歌名 / 歌手 / 或直接粘贴链接，回车或点「搜索」；
+3. 勾选音源（B 站 / 网易云 / QQ 音乐 / 酷狗 / 任意链接），默认全选；
+4. 需要片段时填「片段起点」「片段时长」（秒），0 表示从头 / 整首；
+5. 在结果里点某一条 → 节点开始下载并用 ffmpeg 抽取音频；
+6. 完成后可试听、下载 WAV/MP3，或点「用于翻唱」直接进转换队列。
+
+要点：
+
+- 取歌在**算力节点**完成；中转节点只把任务转发给 Agent，自己不做网络请求；
+- 搜索结果按标题相似度排序，翻唱 / 伴奏 / 曲谱 / AI 修复等版本会被降权；
+- 取流失败会自动换下一个音源（最多 4 个候选），过程记录在任务日志里；
+- 输出统一为 44.1 kHz 立体声 WAV（RVC 需要），另附 MP3；
+- 网易云 / QQ 音乐的 VIP 曲目可能拿不到直链，此时会自动回退到 B 站；
+- B 站需要 `yt-dlp`，可选配置 `EASYRVC_BILI_COOKIES` 提高成功率；
+- 取歌任务不进「记录」页的统计和 CSV，只在「取歌 → 最近取歌」里保留。
 
 ### TTS
 
@@ -819,11 +841,45 @@ GET  /api/jobs/{id}/segments/{index}/audio
 GET  /api/jobs/{id}/stems/{name}
 GET  /api/jobs/{id}/logs
 POST /api/jobs/{id}/cancel
+POST /api/jobs/{id}/convert
 GET  /api/history
 GET  /api/stats
 GET  /api/history.csv
 DELETE /api/history
 ```
+
+`POST /api/jobs/{id}/convert` 用一条已完成任务（取歌结果、分离结果都行）作为输入新建转换，
+不需要重新上传音频，参数与 `/api/convert` 相同（表单）。
+
+### 取歌
+
+```text
+GET  /api/songs/sources
+POST /api/songs/search
+POST /api/songs/fetch
+GET  /api/songs/history
+```
+
+搜索：
+
+```bash
+curl -X POST http://127.0.0.1:7860/api/songs/search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"起风了","sources":["netease","bilibili"],"limit":8}'
+```
+
+返回 `{"ok":true,"search":{"id":"...","status":"done","results":[...],"errors":{...}}}`。
+
+取歌（返回 job，和转换任务一样轮询 `GET /api/jobs/{id}`）：
+
+```bash
+curl -X POST http://127.0.0.1:7860/api/songs/fetch \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://music.163.com/song?id=1330348068","platform":"netease",
+       "title":"起风了","query":"起风了","start":0,"duration":60}'
+```
+
+`start` / `duration` 为秒，`0` 表示整首；`fallback` 默认 `true`（失败自动换源）。
 
 ---
 
@@ -891,6 +947,12 @@ Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`
 | `EASYRVC_MAX_UPLOAD_MB` | `80` | 上传上限 |
 | `EASYRVC_MAX_DURATION` | `600` | 音频时长上限 |
 | `EASYRVC_ENABLE_REALTIME` | `0` | 仅实验用；UI 已移除 |
+| `EASYRVC_SONG_FETCH` | `1` | `0` 关闭取歌 |
+| `EASYRVC_SONG_SOURCES` | `bilibili,netease,qq,kugou` | 启用的音源 |
+| `EASYRVC_SONG_DOWNLOAD_MB` | `200` | 单次取歌下载上限（字节预算） |
+| `EASYRVC_SONG_PROXY` | 空 | 取歌走的 HTTP 代理，如 `http://127.0.0.1:7890` |
+| `EASYRVC_BILI_COOKIES` | 空 | B 站 Cookie（Netscape 格式或 `SESSDATA=...`），提高成功率 |
+| `EASYRVC_QQ_COOKIES` | 空 | QQ 音乐 Cookie，VIP 曲目需要 |
 | `EASYRVC_LOG_LEVEL` | `INFO` | `DEBUG` 输出详细排障日志 |
 | `TORCH_HOME` | `./.cache/torch` | Demucs 缓存 |
 
@@ -905,6 +967,9 @@ Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`
 | `RELAY_MAX_UPLOAD_MB` | 客户端上传上限 |
 | `RELAY_MAX_RESULT_MB` | Agent 回传结果上限（默认 400，10 分钟立体声 WAV 约 106MB） |
 | `RELAY_AGENT_STALE_S` | Agent 心跳超时秒数，超时后任务重新排队（默认 120） |
+| `RELAY_SEARCH_WAIT_S` | 搜索请求等待 Agent 的秒数，超时返回 pending 由前端轮询（默认 15） |
+| `RELAY_SEARCH_TTL_S` | 搜索结果保留秒数，之后由清理任务删除（默认 1800） |
+| `RELAY_MAX_CLIP_S` | 取歌片段时长上限，节点另有自己的上限（默认 600） |
 | `RELAY_LOG_LEVEL` | `INFO` / `DEBUG`，写入 relay.log |
 | `RELAY_CORS_ORIGINS` | 可选，逗号分隔 |
 
@@ -993,10 +1058,11 @@ Agent 每 20 秒发一次心跳；超过 `RELAY_AGENT_STALE_S`（默认 120 秒�
 
 ## 测试
 
-`tests/` 覆盖音频读写、分段规划、Relay 队列状态机（含心跳超时回收），不需要 GPU、模型权重或 torch：
+`tests/` 覆盖音频读写、分段规划、Relay 队列状态机（含心跳超时回收）、取歌的标题排序与换源规则、
+Relay 取歌转发（搜索 / 结果通道 / 历史隔离 / 清理）、转换参数校验，不需要 GPU、模型权重或网络：
 
 ```bash
-python -m unittest discover -s tests -t . -v
+python -m pytest tests -q
 ```
 
 ---
@@ -1005,24 +1071,56 @@ python -m unittest discover -s tests -t . -v
 
 ```text
 app/                 FastAPI 后端
+  main.py            应用装配：lifespan / 中间件 / 静态文件（约 200 行）
+  api/               HTTP 层，一个关注点一个路由模块
+    deps.py          AppState 依赖容器、鉴权、错误映射
+    auth_routes.py   登录 / 密钥
+    system_routes.py 健康检查 / 系统信息 / 调试日志
+    model_routes.py  模型列表与导入
+    relay_routes.py  中转节点与实时变声控制
+    convert_routes.py 转换 / 分离 / TTS / 用结果再转换
+    song_routes.py   取歌搜索、取歌、取歌历史
+    job_routes.py    任务查询、文件下载、记录与统计
+  services/          业务服务层
+    conversion.py    ConversionSettings：唯一的转换参数校验入口
+    uploads.py       UploadService：流式落盘 + 时长校验
+    errors.py        ServiceError（带 HTTP 状态码）
+  jobs/              任务队列
+    base.py          TaskRunner ABC + TaskContext
+    tasks.py         ConvertTask / SeparateTask / FetchTask
+    manager.py       JobManager：default(GPU) / io 两条队列
+  songfetch/         取歌（只在算力节点运行）
+    base.py          Source ABC、Candidate、标题排序规则
+    registry.py      SourceRegistry：新增平台 = 一个子类 + 一次注册
+    bilibili.py netease.py qq.py kugou.py link.py
+    media.py         ffmpeg 抽取 44.1k WAV / 切片 / MP3
+    http.py ytdlp.py 网络与下载工具
+    service.py       SongService：搜索排序、下载、换源、转码
   auth.py            登录 / API Key
   relay_node.py      算力节点 Relay 配置与 Agent 子进程
-  jobs.py            任务队列、结构化日志
   engine.py          RVC / 分离 / 分段 / 混音
   realtime.py        TODO 实时变声实验代码
-web/                 WebUI（原生 HTML/CSS/JS）
+web/                 WebUI（原生 HTML/CSS/JS，零构建，ES 模块）
+  js/main.js         入口：绑定各功能并决定首屏
+  js/nav.js          标签页路由与进入钩子
+  js/core/           dom / format / api / toast / state / waveform / logs
+  js/features/       theme auth system models controls prefs convert
+                     separate songs tts realtime relay research
   theme.css          浅色/深色主题层
-  favicon.svg        站点图标
 relay/               公网 Relay 与本地 Agent
-  server.py          Relay API
-  agent.py           本地轮询 Agent
-  store.py           Relay SQLite
+  server.py          Relay 装配（中间件 / 生命周期）
+  api/               client / job / song / agent 四组路由 + deps
+  store.py           Relay SQLite（含 result / 能力列与按 kind 过滤）
+  agent.py           本地轮询 Agent（编排：领取 → 处理 → 回传）
+  handlers.py        TaskHandler ABC，每种任务一个处理器
+  local_api.py       本机节点 HTTP 客户端
+  uploader.py        结果回传（wav / mp3 / stems / segments）
 vendor/rvc/          Applio RVC 推理核心
 scripts/             模型/启动/推送/密钥脚本
 models/              模型权重与 model.json
 assets/base/         ContentVec、RMVPE
 docs/                截图与远程部署文档
-tests/               单元测试（unittest，无需 GPU）
+tests/               单元测试（pytest，无需 GPU）
 data/                SQLite、任务、日志（运行时生成）
 ```
 
