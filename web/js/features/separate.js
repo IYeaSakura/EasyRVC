@@ -129,10 +129,10 @@ function renderSeparation(job) {
 export async function loadSeparationBackends() {
   try {
     const info = await api("/api/separate/backends");
-    const select = $("#sepBackend");
-    if (!select) return;
+    const selects = [$("#sepBackend"), $("#cvSeparationBackend")].filter(Boolean);
+    if (!selects.length) return;
     const backends = info.backends || {};
-    select.innerHTML = Object.entries(backends)
+    const options = Object.entries(backends)
       .map(([key, meta]) => {
         const tags = [];
         if (key === info.recommended) tags.push("推荐");
@@ -142,30 +142,35 @@ export async function loadSeparationBackends() {
         return `<option value="${key}"${disabled}>${escapeHtml(label)}</option>`;
       })
       .join("");
-    for (const option of select.options) {
-      const meta = backends[option.value];
-      if (meta) {
-        option.title = meta.available
-          ? `${meta.note}${meta.sdr ? ` · 人声 SDR ${meta.sdr}` : ""}`
-          : `${meta.note} · ${meta.reason || "当前不可用"}`;
+    const hint = $("#sepHint");
+    for (const select of selects) {
+      select.innerHTML = options;
+      for (const option of select.options) {
+        const meta = backends[option.value];
+        if (meta) {
+          option.title = meta.available
+            ? `${meta.note}${meta.sdr ? ` · 人声 SDR ${meta.sdr}` : ""}`
+            : `${meta.note} · ${meta.reason || "当前不可用"}`;
+        }
+      }
+      if (info.recommended && backends[info.recommended]?.available) {
+        select.value = info.recommended;
+      }
+      const current = backends[select.value];
+      if (hint && current) hint.textContent = `${current.label} · ${current.note}`;
+      select.addEventListener("change", () => {
+        const meta = backends[select.value];
+        if (hint && meta) hint.textContent = `${meta.label} · ${meta.note}`;
+      });
+    }
+  } catch (error) {
+    // The backend may be an older build without the endpoint; still offer a
+    // usable choice instead of an empty dropdown.
+    for (const node of [$("#sepBackend"), $("#cvSeparationBackend")]) {
+      if (node && !node.options.length) {
+        node.innerHTML = `<option value="htdemucs">HT-Demucs（推荐）</option>`;
       }
     }
-    if (info.recommended && backends[info.recommended]?.available) {
-      select.value = info.recommended;
-    }
-    const hint = $("#sepHint");
-    if (hint) {
-      const current = backends[select.value];
-      hint.textContent = current
-        ? `${current.label} · ${current.note}`
-        : "分离算法";
-    }
-    select.addEventListener("change", () => {
-      const meta = backends[select.value];
-      if (hint && meta) hint.textContent = `${meta.label} · ${meta.note}`;
-    });
-  } catch (error) {
-    /* keep the default option */
   }
 }
 

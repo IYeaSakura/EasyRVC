@@ -25,6 +25,7 @@ import {
   updateSliderLabels,
 } from "./controls.js";
 import { applyModelParams, currentModelId, forgetModelParams, rememberModelParams, updateActiveModelInfo } from "./models.js";
+import { loadSeparationBackends } from "./separate.js";
 import { restorePreferences, savePreferences } from "./prefs.js";
 import { activateTab } from "../nav.js";
 import { openSettingsSection } from "./settings.js";
@@ -544,38 +545,6 @@ function applyEnhancements(config) {
   for (const [key, selector] of Object.entries(ENHANCEMENT_SWITCHES)) {
     const node = $(selector);
     if (node && config[key] !== undefined) node.value = config[key] ? "1" : "0";
-  }
-}
-
-/** Fill the separation backend picker from the backend metadata. */
-export async function loadSeparationBackends() {
-  try {
-    const info = await api("/api/separate/backends");
-    const select = $("#cvSeparationBackend");
-    if (!select) return;
-    const backends = info.backends || {};
-    const recommended = info.recommended;
-    const best = info.best;
-    select.innerHTML = Object.entries(backends)
-      .map(([key, meta]) => {
-        const tags = [];
-        if (key === recommended) tags.push("推荐");
-        if (key === best) tags.push("最优");
-        const label = `${meta.label}${tags.length ? `（${tags.join(" · ")}）` : ""}`;
-        const disabled = meta.available ? "" : " disabled";
-        const hint = meta.available
-          ? `${meta.note}${meta.sdr ? ` · 人声 SDR ${meta.sdr}` : ""}`
-          : `${meta.note} · ${meta.reason || "当前不可用"}`;
-        return `<option value="${key}"${disabled}>${escapeHtml(label)}</option>`;
-      })
-      .join("");
-    for (const option of select.options) {
-      const meta = backends[option.value];
-      if (meta) option.title = `${meta.note}${meta.sdr ? ` · SDR ${meta.sdr}` : ""}`;
-    }
-    if (recommended && backends[recommended]?.available) select.value = recommended;
-  } catch (error) {
-    /* keep the default option */
   }
 }
 
