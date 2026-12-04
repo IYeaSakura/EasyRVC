@@ -245,6 +245,10 @@ tracks the noise floor and opens relative to it, and per-frame protection keeps
 breath and whisper frames from being fully re-timbreed. FCPE is available as an
 optional pitch backend once `torchfcpe` and its weights are installed. The status
 panel reports the noise floor, the gate threshold and the SOLA seam correlation.
+None of these enhancements is hard-wired: the beginner profile uses the full
+recommended set, the expert profile can switch every item off for A/B
+comparison, and the single source of truth for the recommendation is
+`GET /api/realtime/recommended`.
 A silence gate keeps room noise out of the model. The device picker collapses Windows
 API duplicates (WASAPI / MME / DirectSound / WDM-KS) into one physical device per name.
 The microphone and ear-back device do not need a shared sample rate: a single duplex

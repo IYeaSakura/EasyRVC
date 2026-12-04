@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from .config import PRESETS, RealtimeConfig, RealtimeError
+from .config import PRESETS, RealtimeConfig, RealtimeError, recommended_payload
 from .converter import ChunkConverter
 from .devices import DeviceCatalog
 from .session import RealtimeSession
@@ -38,7 +38,7 @@ class RealtimeManager:
 
     @staticmethod
     def presets() -> dict[str, Any]:
-        return {"presets": PRESETS}
+        return {"presets": PRESETS, "recommended": recommended_payload()}
 
     # ------------------------------------------------------------------ state
     @property

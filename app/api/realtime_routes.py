@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException
 
 from ..engine import EngineError
 from ..realtime import RealtimeError
+from ..realtime.config import recommended_payload
 from .deps import REALTIME_ENABLED, engine, realtime_manager
 
 router = APIRouter(tags=["realtime"])
@@ -26,6 +27,13 @@ def _enabled() -> None:
 def realtime_presets():
     _enabled()
     return realtime_manager().presets()
+
+
+@router.get("/api/realtime/recommended")
+def realtime_recommended():
+    """The configuration the interface applies in 新手 mode."""
+    _enabled()
+    return {"recommended": recommended_payload()}
 
 
 @router.get("/api/realtime/devices")

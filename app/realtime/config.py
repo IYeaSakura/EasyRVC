@@ -36,6 +36,43 @@ PRESETS: dict[str, dict[str, int]] = {
 }
 
 SAMPLE_RATES = (48000, 44100, 32000)
+
+#: Recommended configuration — the "basic" preset of the interface.
+#:
+#: Every algorithmic enhancement is an explicit switch, so a user can turn
+#: any of them off and compare. This dictionary is the authoritative source
+#: for the one-click "apply recommended" action and for the API that the
+#: WebUI reads, so the two never drift apart.
+RECOMMENDED: dict[str, Any] = {
+    "preset": "balanced",
+    "chunk_ms": 320,
+    "context_ms": 1000,
+    "lookahead_ms": 160,
+    "crossfade_ms": 48,
+    "sola_search_ms": 20,
+    "sola_tilt": 0.02,
+    "pad_s": 0.08,
+    "stateful_filter": True,
+    "loudness_normalize": True,
+    "target_dbfs": -20.0,
+    "f0_clip": True,
+    "f0_min": 55,
+    "f0_max": 1100,
+    "octave_protect": True,
+    "index_smoothing": 0.35,
+    "gate_adaptive": True,
+    "gate_margin_db": 12.0,
+    "gate_db": -50.0,
+    "clear_protect": 0.0,
+    "post_chain": True,
+    "post_compressor": True,
+    "post_de_ess": True,
+}
+
+
+def recommended_payload() -> dict[str, Any]:
+    """A copy of the recommended configuration."""
+    return dict(RECOMMENDED)
 # Backends the shared pipeline can run. FCPE is optional: it needs the
 # ``torchfcpe`` package plus its weights, and the converter falls back with a
 # clear message when they are missing.
@@ -93,7 +130,9 @@ class RealtimeConfig:
     f0_method: str = "rmvpe"
     f0_min: int = 55
     f0_max: int = 1100
+    f0_clip: bool = True
     octave_protect: bool = True
+    stateful_filter: bool = True
     index_smoothing: float = 0.35
     loudness_normalize: bool = True
     target_dbfs: float = -20.0
@@ -195,7 +234,9 @@ class RealtimeConfig:
             f0_method=str(payload.get("f0_method") or "rmvpe"),
             f0_min=_integer(payload, "f0_min", 55),
             f0_max=_integer(payload, "f0_max", 1100),
+            f0_clip=bool(payload.get("f0_clip", True)),
             octave_protect=bool(payload.get("octave_protect", True)),
+            stateful_filter=bool(payload.get("stateful_filter", True)),
             index_smoothing=_number(payload, "index_smoothing", 0.35),
             loudness_normalize=bool(payload.get("loudness_normalize", True)),
             target_dbfs=_number(payload, "target_dbfs", -20.0),

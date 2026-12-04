@@ -402,28 +402,51 @@
               <div class="control-grid three">
                 <div class="field"><label class="field-label">交叉淡化 ms</label><input class="text-input" type="number" id="rtCrossfade" min="0" max="120" step="4" value="48" /></div>
                 <div class="field"><label class="field-label">SOLA 搜索 ms</label><input class="text-input" type="number" id="rtSola" min="0" max="40" step="2" value="20" /></div>
+                <div class="field"><label class="field-label">SOLA 偏移惩罚</label><input class="text-input" type="number" id="rtSolaTilt" min="0" max="0.5" step="0.01" value="0.02" /></div>
+              </div>
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">填充边距 ms</label><input class="text-input" type="number" id="rtPad" min="0" max="200" step="5" value="80" /></div>
                 <div class="field"><label class="field-label">静音门限 dBFS</label><input class="text-input" type="number" id="rtGate" min="-80" max="-20" step="2" value="-50" /></div>
+                <div class="field"><label class="field-label">噪声门裕度 dB</label><input class="text-input" type="number" id="rtGateMargin" min="0" max="40" step="1" value="12" /></div>
+              </div>
+            </div>
+          </section>
+          <section class="panel expert-only">
+            <div class="panel-head"><div>算法增强</div><span class="panel-note">每一项都可单独关闭，用于 A/B 对照</span></div>
+            <div class="settings-body">
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">有状态滤波</label><select class="text-input" id="rtStatefulFilter"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+                <div class="field"><label class="field-label">响度归一化</label><select class="text-input" id="rtLoudness"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+                <div class="field"><label class="field-label">自适应噪声门</label><select class="text-input" id="rtGateAdaptive"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+              </div>
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">F0 范围裁剪</label><select class="text-input" id="rtF0Clip"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+                <div class="field"><label class="field-label">倍频保护</label><select class="text-input" id="rtOctave"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+                <div class="field"><label class="field-label">输出后处理</label><select class="text-input" id="rtPostChain"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+              </div>
+              <div class="control-grid three">
+                <div class="field"><label class="field-label">软压缩</label><select class="text-input" id="rtPostComp"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+                <div class="field"><label class="field-label">去齿柔化</label><select class="text-input" id="rtPostDeEss"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+                <div class="field"><label class="field-label">索引平滑</label><input class="text-input" type="number" id="rtIndexSmooth" min="0" max="0.95" step="0.05" value="0.35" /></div>
               </div>
               <div class="control-grid three">
                 <div class="field"><label class="field-label">F0 下限 Hz</label><input class="text-input" type="number" id="rtF0Min" min="20" max="500" step="5" value="55" /></div>
                 <div class="field"><label class="field-label">F0 上限 Hz</label><input class="text-input" type="number" id="rtF0Max" min="200" max="2000" step="20" value="1100" /></div>
-                <div class="field"><label class="field-label">索引平滑</label><input class="text-input" type="number" id="rtIndexSmooth" min="0" max="0.95" step="0.05" value="0.35" /></div>
-              </div>
-              <div class="control-grid three">
                 <div class="field"><label class="field-label">目标响度 dBFS</label><input class="text-input" type="number" id="rtTargetDb" min="-60" max="0" step="1" value="-20" /></div>
-                <div class="field"><label class="field-label">填充边距 ms</label><input class="text-input" type="number" id="rtPad" min="0" max="200" step="5" value="80" /></div>
-                <div class="field"><label class="field-label">倍频保护</label><select class="text-input" id="rtOctave"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
               </div>
               <div class="control-grid three">
                 <div class="field"><label class="field-label">清音保护</label><input class="text-input" type="number" id="rtClearProtect" min="0" max="0.9" step="0.05" value="0" /></div>
-                <div class="field"><label class="field-label">噪声门裕度 dB</label><input class="text-input" type="number" id="rtGateMargin" min="0" max="40" step="1" value="12" /></div>
-                <div class="field"><label class="field-label">自适应噪声门</label><select class="text-input" id="rtGateAdaptive"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
+                <div class="field"><label class="field-label">F0 后端</label><select class="text-input" id="rtF0Method"><option value="rmvpe" selected>RMVPE</option><option value="yin">YIN</option><option value="fcpe">FCPE（需依赖与权重）</option></select></div>
               </div>
-              <div class="control-grid three">
-                <div class="field"><label class="field-label">输出后处理</label><select class="text-input" id="rtPostChain"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
-                <div class="field"><label class="field-label">软压缩</label><select class="text-input" id="rtPostComp"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
-                <div class="field"><label class="field-label">去齿柔化</label><select class="text-input" id="rtPostDeEss"><option value="1" selected>开启</option><option value="0">关闭</option></select></div>
-              </div>
+            </div>
+          </section>
+
+          <section class="panel novice-only">
+            <div class="panel-head"><div>推荐配置</div><span class="panel-note" id="rtRecommendState">加载中…</span></div>
+            <div class="settings-body">
+              <p class="muted" id="rtRecommendSummary">正在读取后端推荐配置…</p>
+              <div class="relay-actions"><button class="ghost-btn" id="rtApplyRecommended" type="button">应用推荐配置</button></div>
+              <p class="muted">切到「专业」模式可以逐项开关这些增强算法（例如关闭输出后处理来做 A/B 对照）。</p>
             </div>
           </section>
         </div>

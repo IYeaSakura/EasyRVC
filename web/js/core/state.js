@@ -34,6 +34,7 @@ export const state = {
   ttsTimer: null,
   realtimeTimer: null,
   realtimeRunning: false,
+  realtimeRecommended: null,
   auth: { enabled: false, authenticated: true, kind: "local" },
   nodeMode: false,
   relay: null,

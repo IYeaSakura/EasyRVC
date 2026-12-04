@@ -376,6 +376,53 @@ class TestQuietFrameDetection:
         assert not mask[3:].any()
 
 
+class TestRecommendedProfile:
+    def test_defaults_match_the_recommended_profile(self):
+        from app.realtime import RECOMMENDED, RealtimeConfig
+
+        cfg = RealtimeConfig.from_payload({"input_device": 1, "output_device": 2})
+        for key, value in RECOMMENDED.items():
+            if key == "preset":
+                assert cfg.preset == value
+            else:
+                assert getattr(cfg, key) == value, key
+
+    def test_every_enhancement_can_be_switched_off(self):
+        cfg = RealtimeConfig.from_payload(
+            {
+                "input_device": 1,
+                "output_device": 2,
+                "stateful_filter": False,
+                "loudness_normalize": False,
+                "f0_clip": False,
+                "octave_protect": False,
+                "post_chain": False,
+                "post_compressor": False,
+                "post_de_ess": False,
+                "gate_adaptive": False,
+                "index_smoothing": 0.0,
+                "sola_tilt": 0.0,
+                "clear_protect": 0.0,
+            }
+        )
+        assert cfg.stateful_filter is False
+        assert cfg.loudness_normalize is False
+        assert cfg.f0_clip is False
+        assert cfg.octave_protect is False
+        assert cfg.post_chain is False
+        assert cfg.gate_adaptive is False
+        assert cfg.index_smoothing == 0.0
+        assert cfg.sola_tilt == 0.0
+
+    def test_manager_exposes_the_recommended_profile(self):
+        from app.realtime.manager import RealtimeManager
+
+        payload = RealtimeManager.presets()
+        assert "recommended" in payload
+        assert payload["recommended"]["chunk_ms"] == 320
+        assert payload["recommended"]["stateful_filter"] is True
+
+
 class TestF0PostProcessing:
     def test_range_clip_marks_outliers_unvoiced(self):
         from rvc.infer.pipeline import _clip_f0_range

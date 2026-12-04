@@ -30,6 +30,106 @@ function levelDb(level) {
   return `${(20 * Math.log10(value)).toFixed(0)} dB`;
 }
 
+/* Mapping between the API payload and the form controls. Every switch of
+   the algorithmic enhancements lives here, so the beginner profile and the
+   expert profile share one source of truth. */
+const FIELD_MAP = {
+  chunk_ms: "#rtChunk",
+  context_ms: "#rtContext",
+  lookahead_ms: "#rtLookahead",
+  crossfade_ms: "#rtCrossfade",
+  sola_search_ms: "#rtSola",
+  sola_tilt: "#rtSolaTilt",
+  pad_s: "#rtPad",
+  gate_db: "#rtGate",
+  gate_margin_db: "#rtGateMargin",
+  target_dbfs: "#rtTargetDb",
+  f0_min: "#rtF0Min",
+  f0_max: "#rtF0Max",
+  index_smoothing: "#rtIndexSmooth",
+  clear_protect: "#rtClearProtect",
+  stateful_filter: "#rtStatefulFilter",
+  loudness_normalize: "#rtLoudness",
+  gate_adaptive: "#rtGateAdaptive",
+  f0_clip: "#rtF0Clip",
+  octave_protect: "#rtOctave",
+  post_chain: "#rtPostChain",
+  post_compressor: "#rtPostComp",
+  post_de_ess: "#rtPostDeEss",
+  f0_method: "#rtF0Method",
+};
+
+const SWITCH_KEYS = new Set([
+  "stateful_filter",
+  "loudness_normalize",
+  "gate_adaptive",
+  "f0_clip",
+  "octave_protect",
+  "post_chain",
+  "post_compressor",
+  "post_de_ess",
+]);
+
+function writeField(key, value) {
+  const selector = FIELD_MAP[key];
+  const node = selector ? $(selector) : null;
+  if (!node) return;
+  if (SWITCH_KEYS.has(key)) {
+    node.value = value ? "1" : "0";
+    return;
+  }
+  if (key === "pad_s") {
+    node.value = String(Math.round(Number(value) * 1000));
+    return;
+  }
+  node.value = String(value);
+}
+
+/** Push a configuration object into the form. */
+export function applyRealtimeConfig(config) {
+  if (!config) return;
+  for (const [key, value] of Object.entries(config)) {
+    if (key in FIELD_MAP) writeField(key, value);
+  }
+  const preset = $("#rtPresetSeg .seg.is-active");
+  if (preset && config.preset) {
+    // The preset buttons only carry chunk/context/look-ahead.
+    applyPresetInputs(config.preset);
+  }
+  syncSliderOutputs();
+}
+
+/** Human readable summary of the recommended profile. */
+function describeRecommended(config) {
+  const items = [
+    ["分块 / 前视", `${config.chunk_ms} / ${config.lookahead_ms} ms`],
+    ["滤波与响度", config.stateful_filter ? "有状态滤波 · 响度归一化" : "仅离线滤波"],
+    ["F0", `${config.f0_min}–${config.f0_max} Hz${config.octave_protect ? " · 倍频保护" : ""}`],
+    ["检索平滑", `${config.index_smoothing}`],
+    ["输出后处理", config.post_chain ? "高通 · 压缩 · 去齿" : "关闭"],
+  ];
+  return items.map(([key, value]) => `<div><span>${key}</span><strong>${value}</strong></div>`).join("");
+}
+
+export async function loadRealtimeRecommended() {
+  try {
+    const info = await api("/api/realtime/recommended");
+    const config = info.recommended || info;
+    state.realtimeRecommended = config;
+    const label = $("#rtRecommendState");
+    if (label) label.textContent = "后端推荐";
+    const summary = $("#rtRecommendSummary");
+    if (summary) summary.innerHTML = describeRecommended(config);
+    // The beginner profile always starts from the recommended values.
+    if (document.documentElement.dataset.level !== "expert") {
+      applyRealtimeConfig(config);
+    }
+  } catch (error) {
+    const label = $("#rtRecommendState");
+    if (label) label.textContent = "读取失败";
+  }
+}
+
 export async function loadRealtimeDevices() {
   try {
     const info = await api("/api/realtime/devices");
@@ -133,6 +233,11 @@ function collectPayload() {
     post_chain: $("#rtPostChain")?.value !== "0",
     post_compressor: $("#rtPostComp")?.value !== "0",
     post_de_ess: $("#rtPostDeEss")?.value !== "0",
+    stateful_filter: $("#rtStatefulFilter")?.value !== "0",
+    loudness_normalize: $("#rtLoudness")?.value !== "0",
+    f0_clip: $("#rtF0Clip")?.value !== "0",
+    sola_tilt: number("#rtSolaTilt", 0.02),
+    f0_method: $("#rtF0Method")?.value || "rmvpe",
   };
 }
 
@@ -300,6 +405,22 @@ export function bindRealtime() {
     $$("#rtF0Seg .seg").forEach((seg) =>
       seg.classList.toggle("is-active", seg === button),
     );
+  });
+  $("#rtApplyRecommended")?.addEventListener("click", () => {
+    const config = state.realtimeRecommended;
+    if (!config) {
+      toast("推荐配置尚未载入", "error");
+      return;
+    }
+    applyRealtimeConfig(config);
+    toast("已应用推荐配置", "success");
+  });
+  // Switching to the beginner profile restores the recommended values so a
+  // half-finished experiment never leaks into the default experience.
+  document.addEventListener("easyrvc:level", (event) => {
+    if (event.detail?.level !== "basic" || !state.realtimeRecommended) return;
+    applyRealtimeConfig(state.realtimeRecommended);
+    toast("已切到新手模式：套用推荐配置", "success");
   });
   $("#rtStart").addEventListener("click", startRealtime);
   $("#rtStop").addEventListener("click", stopRealtime);

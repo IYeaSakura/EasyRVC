@@ -10,7 +10,7 @@ Layering, from cheapest to heaviest:
 ``manager``   lifecycle for the single session, used by the HTTP layer
 """
 
-from .config import PRESETS, RealtimeConfig, RealtimeError
+from .config import PRESETS, RECOMMENDED, RealtimeConfig, RealtimeError, recommended_payload
 from .converter import ChunkConverter, SpeakerIndex
 from .devices import DeviceCatalog
 from .manager import RealtimeManager
@@ -18,6 +18,7 @@ from .session import RealtimeSession
 
 __all__ = [
     "PRESETS",
+    "RECOMMENDED",
     "ChunkConverter",
     "DeviceCatalog",
     "RealtimeConfig",
@@ -25,4 +26,5 @@ __all__ = [
     "RealtimeManager",
     "RealtimeSession",
     "SpeakerIndex",
+    "recommended_payload",
 ]

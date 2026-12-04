@@ -161,10 +161,12 @@ class ChunkConverter:
                 speaker_index=index,
                 speaker_bank=bank,
                 # The microphone signal is already filtered with a stateful
-                # high-pass, so the zero-phase filter is skipped.
-                pre_filtered=True,
+                # high-pass, so the zero-phase filter is skipped. When the
+                # enhancement is disabled the offline filter runs again.
+                pre_filtered=bool(self.config.stateful_filter),
                 f0_min=int(self.config.f0_min),
                 f0_max=int(self.config.f0_max),
+                clip_range=bool(self.config.f0_clip),
                 octave_protect=bool(self.config.octave_protect),
                 index_smoothing=float(self.config.index_smoothing),
                 frame_offset=frame_offset,

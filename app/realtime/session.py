@@ -122,7 +122,11 @@ class RealtimeSession:
         # state that survives across blocks: the offline pipeline uses a
         # zero-phase filtfilt, which cannot be continued across blocks and
         # therefore produced a transient at every block edge.
-        self.highpass = StatefulHighPass(self.input_rate, 48.0)
+        self.highpass = (
+            StatefulHighPass(self.input_rate, 48.0)
+            if self.config.stateful_filter
+            else None
+        )
         self.normalizer = (
             LoudnessNormalizer(
                 self.input_rate,
@@ -256,7 +260,8 @@ class RealtimeSession:
             self.xruns += 1
         mono = np.asarray(indata[:, 0], dtype=np.float32).copy()
         mono = self.dc_blocker.process(mono)
-        mono = self.highpass.process(mono)
+        if self.highpass is not None:
+            mono = self.highpass.process(mono)
         if self.normalizer is not None:
             mono = self.normalizer.process(mono)
         self.history.write(mono)
@@ -387,7 +392,10 @@ class RealtimeSession:
             "input_gain": round(self.normalizer.gain, 3) if self.normalizer else 1.0,
             "f0_min": self.config.f0_min,
             "f0_max": self.config.f0_max,
+            "f0_clip": self.config.f0_clip,
             "octave_protect": self.config.octave_protect,
+            "stateful_filter": self.config.stateful_filter,
+            "post_chain": self.config.post_chain,
             "index_smoothing": self.config.index_smoothing,
             "pad_ms": round(self.config.pad_s * 1000, 1),
             "monitor_gain": self.config.monitor_gain,
