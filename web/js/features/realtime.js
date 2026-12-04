@@ -42,21 +42,22 @@ export async function loadRealtimeDevices() {
       output.innerHTML = "<option value='-1'>无输出设备</option>";
       return;
     }
-    input.innerHTML =
-      info.inputs
-        .map(
-          (d) =>
-            `<option value="${d.index}" ${d.index === info.default_input ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.hostapi)}</option>`,
-        )
-        .join("") || "<option value='-1'>无输入设备</option>";
-    output.innerHTML =
-      info.outputs
-        .map(
-          (d) =>
-            `<option value="${d.index}" ${d.index === info.default_output ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.hostapi)}</option>`,
-        )
-        .join("") || "<option value='-1'>无输出设备</option>";
-    $("#rtDeviceState").textContent = `已检测 ${info.inputs.length}/${info.outputs.length}`;
+    const options = (list, fallback) =>
+      list
+        .map((d) => {
+          const extra = d.variant_count > 1 ? ` (+${d.variant_count - 1})` : "";
+          const APIs = (d.variants || []).map((v) => v.hostapi).join(" / ");
+          return `<option value="${d.index}" title="${escapeHtml(APIs)}" ${d.index === fallback ? "selected" : ""}>${escapeHtml(d.name)} · ${escapeHtml(d.hostapi)}${extra}</option>`;
+        })
+        .join("") || fallback;
+    input.innerHTML = options(info.inputs, "<option value='-1'>无输入设备</option>");
+    output.innerHTML = options(info.outputs, "<option value='-1'>无输出设备</option>");
+    const raw = info.raw_input_count || 0;
+    const rawOut = info.raw_output_count || 0;
+    $("#rtDeviceState").textContent =
+      raw || rawOut
+        ? `去重 ${info.inputs.length}/${info.outputs.length} · 原始 ${raw}/${rawOut}`
+        : `已检测 ${info.inputs.length}/${info.outputs.length}`;
   } catch (error) {
     const label = $("#rtDeviceState");
     if (label) label.textContent = "检测失败";

@@ -227,7 +227,14 @@ class Pipeline:
         # EasyRVC may pin pitch extraction to CPU to save VRAM on 6 GB cards.
         pitch_device = getattr(self, "f0_device", None) or self.device
         x = x.astype(np.float32)
-        x /= np.quantile(np.abs(x), 0.999)
+        # A silent window (real-time warm-up, VAD gap) has a zero quantile;
+        # dividing by it produces NaN, which later becomes INT64_MIN when the
+        # coarse pitch is cast and makes the CUDA embedding gather assert.
+        scale = float(np.quantile(np.abs(x), 0.999))
+        if scale > 1e-8 and np.isfinite(scale):
+            x /= scale
+        elif not np.isfinite(scale):
+            x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
         if f0_method in ("yin", "pyin"):
             if "yin" not in self.f0_models:
                 self.f0_models["yin"] = YIN(
@@ -288,7 +295,13 @@ class Pipeline:
         ) + 1
         f0_mel[f0_mel <= 1] = 1
         f0_mel[f0_mel > 255] = 255
-        f0_coarse = np.rint(f0_mel).astype(int)
+        # Last line of defence: never hand an out-of-range / NaN index to the
+        # pitch embedding on the GPU.
+        f0_coarse = np.nan_to_num(
+            np.rint(f0_mel), nan=1.0, posinf=255.0, neginf=1.0
+        ).astype(np.int64)
+        f0_coarse = np.clip(f0_coarse, 0, 255)
+        f0bak = np.nan_to_num(f0bak, nan=0.0, posinf=0.0, neginf=0.0)
 
         return f0_coarse, f0bak
 
@@ -530,7 +543,11 @@ class Pipeline:
             if self.device == "mps":
                 pitchf = pitchf.astype(np.float32)
             pitch = torch.tensor(pitch, device=self.device).unsqueeze(0).long()
+            # Embedding tables are 256 rows (0..255). Clamp here so a corrupt
+            # F0 frame can never trigger a device-side assert mid-conversion.
+            pitch.clamp_(0, 255)
             pitchf = torch.tensor(pitchf, device=self.device).unsqueeze(0).float()
+            pitchf = torch.nan_to_num(pitchf, nan=0.0, posinf=0.0, neginf=0.0)
         for t in opt_ts:
             t = t // self.window * self.window
             if pitch_guidance:

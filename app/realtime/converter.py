@@ -93,8 +93,12 @@ class ChunkConverter:
 
     def warmup(self, frames: int = 16000) -> float:
         """Run one silent window so the first real chunk is not a stall."""
-        silence = np.zeros(max(1600, int(frames)), dtype=np.float32)
-        self.convert(silence)
+        # Use a low-level tone instead of digital silence: even with the
+        # guarded F0 path, a real signal warms up cuDNN more representatively.
+        count = max(1600, int(frames))
+        t = np.arange(count, dtype=np.float32) / 16000.0
+        tone = (0.02 * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
+        self.convert(tone)
         return 0.0
 
     def convert(self, audio: np.ndarray) -> np.ndarray:

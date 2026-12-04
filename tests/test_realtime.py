@@ -85,3 +85,35 @@ class TestDsp:
         window = planner.window(history, planner.chunk)
         assert window.size == planner.window_samples
         assert window[-1] == pytest.approx(planner.chunk + planner.lookahead - 1)
+
+
+class TestDeviceCatalog:
+    def test_windows_api_variants_collapse_to_one_device(self):
+        from app.realtime.devices import _dedupe
+
+        entries = [
+            {"name": "耳机 (WH-1000XM6)", "hostapi": "MME", "index": 0},
+            {"name": "耳机 (WH-1000XM6)", "hostapi": "Windows WASAPI", "index": 1},
+            {
+                "name": "耳机 (@System32\\drivers\\x; (WH-1000XM6))",
+                "hostapi": "Windows WDM-KS",
+                "index": 2,
+            },
+        ]
+        result = _dedupe(entries, 0)
+        assert len(result) == 1
+        assert result[0]["hostapi"] == "Windows WASAPI"
+        assert result[0]["variant_count"] == 3
+
+    def test_truncated_parentheses_still_collapse(self):
+        from app.realtime.devices import _dedupe
+
+        entries = [
+            {"name": "AI Noise-cancelling Input (ASUS", "hostapi": "MME", "index": 0},
+            {
+                "name": "AI Noise-cancelling Input (ASUS Utility)",
+                "hostapi": "Windows WASAPI",
+                "index": 1,
+            },
+        ]
+        assert len(_dedupe(entries, 0)) == 1

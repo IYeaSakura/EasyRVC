@@ -228,6 +228,11 @@ def index():
     return FileResponse(WEB_DIR / "index.html")
 
 
+@app.get("/learning.html", include_in_schema=False)
+def learning():
+    return FileResponse(WEB_DIR / "learning.html")
+
+
 @app.exception_handler(EngineError)
 async def engine_error_handler(request: Request, exc: EngineError):
     return JSONResponse(status_code=400, content={"detail": str(exc)})

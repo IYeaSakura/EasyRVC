@@ -6,6 +6,7 @@ plain dictionaries and a tiny ``open_stream`` factory.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import numpy as np
@@ -19,6 +20,74 @@ def _sounddevice():
     except Exception as exc:  # pragma: no cover - depends on the host
         raise RealtimeError("sounddevice 未安装，无法使用实时变声") from exc
     return sd
+
+
+# Windows exposes the same physical device once per audio API. WASAPI is the
+# low-latency choice, MME the compatible fallback; DirectSound is deprecated
+# and WDM-KS names are usually raw driver strings that mean nothing to users.
+_API_PRIORITY = {
+    "Windows WASAPI": 4,
+    "WASAPI": 4,
+    "MME": 3,
+    "Windows MME": 3,
+    "DirectSound": 2,
+    "Windows DirectSound": 2,
+    "WDM-KS": 1,
+    "Windows WDM-KS": 1,
+    "Core Audio": 4,
+    "ALSA": 4,
+    "PulseAudio": 3,
+    "JACK": 2,
+    "OSS": 1,
+}
+
+
+def _dedupe_key(name: str) -> str:
+    """Collapse 'Headset (X)' / 'Headset (driver...X)' into one physical device."""
+    text = str(name or "")
+    # Repeatedly drop innermost parentheses so nested driver descriptions such
+    # as '耳机 (@System32\...;(WH-1000XM6))' collapse to the same key.
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(r"\([^()]*\)", "", text)
+    # PortAudio truncates some names mid-parenthesis ("... (ASUS").
+    text = re.sub(r"\([^)]*$", "", text)
+    text = re.sub(r"\s+", " ", text).strip().lower()
+    return text or str(name or "").lower()
+
+
+def _friendly(name: str) -> str:
+    text = str(name or "").strip()
+    if len(text) <= 64:
+        return text
+    # WDM-KS can return a 150-character driver path; keep the tail instead.
+    return text[-48:].lstrip(" ;((").rstrip(" )") or text[:48]
+
+
+def _dedupe(entries: list[dict[str, Any]], default_index: int | None) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        groups.setdefault(_dedupe_key(entry["name"]), []).append(entry)
+    result: list[dict[str, Any]] = []
+    for group in groups.values():
+        group.sort(
+            key=lambda item: (
+                _API_PRIORITY.get(item["hostapi"], 0),
+                item["index"] == default_index,
+                -item["index"],
+            ),
+            reverse=True,
+        )
+        chosen = dict(group[0])
+        chosen["name"] = _friendly(chosen["name"])
+        chosen["variants"] = [
+            {"index": item["index"], "hostapi": item["hostapi"]} for item in group
+        ]
+        chosen["variant_count"] = len(group)
+        result.append(chosen)
+    result.sort(key=lambda item: (item["name"].lower(), item["index"]))
+    return result
 
 
 class DeviceCatalog:
@@ -45,12 +114,18 @@ class DeviceCatalog:
                     inputs.append({**entry, "channels": device["max_input_channels"]})
                 if device["max_output_channels"] > 0:
                     outputs.append({**entry, "channels": device["max_output_channels"]})
+            in_default = int(default_in) if default_in is not None else None
+            out_default = int(default_out) if default_out is not None else None
+            ui = _dedupe(inputs, in_default)
+            uo = _dedupe(outputs, out_default)
             return {
                 "available": True,
-                "inputs": inputs,
-                "outputs": outputs,
-                "default_input": int(default_in) if default_in is not None else None,
-                "default_output": int(default_out) if default_out is not None else None,
+                "inputs": ui,
+                "outputs": uo,
+                "raw_input_count": len(inputs),
+                "raw_output_count": len(outputs),
+                "default_input": in_default,
+                "default_output": out_default,
             }
         except Exception as exc:  # pragma: no cover - depends on the host
             return {"available": False, "inputs": [], "outputs": [], "error": str(exc)}
