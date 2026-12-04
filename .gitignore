@@ -1,5 +1,6 @@
 .venv/
 .vscode/
+.workbuddy/
 pip-*/
 torchinductor_*/
 __pycache__/

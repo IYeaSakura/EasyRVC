@@ -13,6 +13,8 @@ services:
       RELAY_PUBLIC_URL: "https://relay.example.com"
       RELAY_DATA: "/data"
       RELAY_MAX_UPLOAD_MB: "80"
+      RELAY_MAX_RESULT_MB: "400"
+      RELAY_AGENT_STALE_S: "120"
     volumes:
       - relay-data:/data
 

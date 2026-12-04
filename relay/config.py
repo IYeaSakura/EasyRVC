@@ -10,6 +10,12 @@ DATA_DIR = Path(os.environ.get("RELAY_DATA", ROOT / "data" / "relay"))
 JOB_DIR = DATA_DIR / "jobs"
 DB_PATH = DATA_DIR / "relay.db"
 MAX_UPLOAD_BYTES = int(os.environ.get("RELAY_MAX_UPLOAD_MB", "80")) * 1024 * 1024
+# Result files can be much larger than inputs: a 10-minute 44.1 kHz stereo WAV
+# alone is ~106 MB, plus MP3 and per-segment copies.
+MAX_RESULT_BYTES = int(os.environ.get("RELAY_MAX_RESULT_MB", "400")) * 1024 * 1024
+# A claimed/running job whose agent stops sending heartbeats (default every
+# 20 s) is requeued after this many seconds.
+AGENT_STALE_SECONDS = float(os.environ.get("RELAY_AGENT_STALE_S", "120"))
 PUBLIC_URL = os.environ.get("RELAY_PUBLIC_URL", "http://127.0.0.1:8080").rstrip("/")
 API_KEYS = {
     key.strip()

@@ -14,6 +14,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,11 @@ from typing import Any
 import requests
 
 TERMINAL = {"done", "failed", "cancelled", "interrupted"}
+HEARTBEAT_SECONDS = 20.0
+
+
+class TaskReassigned(RuntimeError):
+    """The relay no longer wants this agent to work on the job."""
 
 
 class _ProgressReader:
@@ -76,6 +82,8 @@ class Agent:
         self._uploaded = 0
         self._upload_total = 0
         self._last_upload_log = 0.0
+        self._heartbeat_stop: threading.Event | None = None
+        self._heartbeat_thread: threading.Thread | None = None
 
     def log(self, message: str) -> None:
         print(f"[{time.strftime('%H:%M:%S')}] {message}", flush=True)
@@ -159,6 +167,38 @@ class Agent:
         self.queue_depth = int(payload.get("queued", 0) or 0)
         self.write_status("polling" if not payload.get("job") else "working")
         return payload.get("job")
+
+    # ----------------------------------------------------------------- heartbeat
+    def start_heartbeat(self, job_id: str) -> None:
+        """Keep the relay job alive while downloading, running or uploading.
+
+        The relay requeues jobs whose heartbeat goes stale, so a long local
+        inference or a slow result upload must not look like a dead agent.
+        """
+        self.stop_heartbeat()
+        stop = threading.Event()
+        headers = {"X-Agent-Token": self.token, "X-Agent-Id": self.agent_id}
+        url = f"{self.relay}/agent/jobs/{job_id}/heartbeat"
+
+        def beat() -> None:
+            while not stop.wait(HEARTBEAT_SECONDS):
+                try:
+                    requests.post(url, headers=headers, timeout=10)
+                except Exception:
+                    pass
+
+        thread = threading.Thread(target=beat, name="easyrvc-heartbeat", daemon=True)
+        self._heartbeat_stop = stop
+        self._heartbeat_thread = thread
+        thread.start()
+
+    def stop_heartbeat(self) -> None:
+        if self._heartbeat_stop is not None:
+            self._heartbeat_stop.set()
+        if self._heartbeat_thread is not None:
+            self._heartbeat_thread.join(timeout=2)
+        self._heartbeat_stop = None
+        self._heartbeat_thread = None
 
     # ----------------------------------------------------------------- local
     def check_local(self, response) -> None:
@@ -276,7 +316,7 @@ class Agent:
                 }
                 self.write_status("working")
                 try:
-                    self.session.post(
+                    posted = self.session.post(
                         f"{self.relay}/agent/jobs/{relay_task['id']}/progress",
                         json={
                             "status": "running",
@@ -286,10 +326,25 @@ class Agent:
                         timeout=20,
                     )
                 except Exception:
-                    pass
+                    posted = None
+                if posted is not None and posted.status_code == 409:
+                    # Cancelled by the user or requeued to another agent: stop
+                    # burning GPU time on a result nobody will collect.
+                    self.cancel_local(job_id)
+                    raise TaskReassigned(posted.text[:200])
             if job.get("status") in TERMINAL:
                 return job
             time.sleep(0.8)
+
+    def cancel_local(self, job_id: str) -> None:
+        try:
+            self.session.post(
+                f"{self.local}/api/jobs/{job_id}/cancel",
+                headers=self.local_headers,
+                timeout=20,
+            )
+        except Exception:
+            pass
 
     def _upload_progress(self, uploaded: int) -> None:
         if not self.current_job:
@@ -381,6 +436,8 @@ class Agent:
                     data=form,
                     timeout=300,
                 )
+                if result.status_code == 409:
+                    raise TaskReassigned(result.text[:200])
                 if not result.ok:
                     raise RuntimeError(f"relay complete failed: {result.status_code} {result.text[:300]}")
             finally:
@@ -405,6 +462,7 @@ class Agent:
         }
         self.last_error = ""
         self.write_status("working")
+        self.start_heartbeat(task["id"])
         try:
             local_job = self.run_local(task)
             if self.current_job is not None:
@@ -418,9 +476,15 @@ class Agent:
                 self.upload_result(task, job)
             else:
                 self.fail(task, job.get("error") or f"local status {job.get('status')}")
+        except TaskReassigned as exc:
+            self.log(f"skipped {task['id']}: {exc}")
+            self.last_error = f"任务已重新分配：{exc}".strip()
+            if self.current_job is not None:
+                self.current_job["stage"] = "任务已重新分配"
         except Exception as exc:
             self.fail(task, str(exc))
         finally:
+            self.stop_heartbeat()
             finished = self.current_job or {"id": task.get("id"), "kind": task.get("kind"), "stage": "结束"}
             self.recent_tasks.append(
                 {

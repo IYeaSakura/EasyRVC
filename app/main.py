@@ -32,6 +32,7 @@ from .config import (
     DEFAULT_MODEL_ID,
     JOB_DIR,
     MAX_MODEL_BYTES,
+    MAX_RUNS,
     MAX_UPLOAD_BYTES,
     MODEL_IMPORT_DIR,
     SUPPORTED_EXTENSIONS,
@@ -809,8 +810,8 @@ async def convert(
         raise HTTPException(status_code=422, detail="RMS 混合必须在 0 到 1 之间")
     if f0_method not in ("rmvpe", "yin"):
         raise HTTPException(status_code=422, detail="f0_method 必须是 rmvpe 或 yin")
-    if not (1 <= runs <= 5):
-        raise HTTPException(status_code=422, detail="重复运行次数必须是 1 到 5")
+    if not (1 <= runs <= MAX_RUNS):
+        raise HTTPException(status_code=422, detail=f"重复运行次数必须是 1 到 {MAX_RUNS}")
     if not (-12 <= vocal_gain_db <= 12) or not (-12 <= accompaniment_gain_db <= 12):
         raise HTTPException(status_code=422, detail="混音增益必须在 -12 到 +12 dB 之间")
     if segment_seconds not in (0, 30, 60, 90, 120):

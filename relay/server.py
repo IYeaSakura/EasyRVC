@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hmac
 import json
 import time
@@ -19,6 +21,7 @@ from .config import (
     API_KEYS,
     CORS_ORIGINS,
     JOB_DIR,
+    MAX_RESULT_BYTES,
     MAX_UPLOAD_BYTES,
     ensure_directories,
 )
@@ -44,11 +47,27 @@ async def lifespan(app: FastAPI):
             "relay requires RELAY_API_KEYS and RELAY_AGENT_TOKEN environment variables"
         )
     _store = RelayStore()
+    janitor = asyncio.create_task(_reap_stale_jobs())
     try:
         yield
     finally:
+        janitor.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await janitor
         if _store is not None:
             _store.close()
+
+
+async def _reap_stale_jobs(interval: float = 30.0) -> None:
+    """Requeue abandoned jobs even when no agent is polling."""
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            count = await asyncio.to_thread(store().requeue_stale)
+            if count:
+                LOGGER.info("relay requeued %s stale job(s)", count)
+        except Exception:
+            LOGGER.exception("relay stale-job scan failed")
 
 
 app = FastAPI(title="EasyRVC Relay", version=APP_VERSION, lifespan=lifespan)
@@ -108,6 +127,7 @@ def public_job(job: dict[str, Any]) -> dict[str, Any]:
     data.pop("input_path", None)
     data.pop("output_path", None)
     data.pop("mp3_path", None)
+    data.pop("heartbeat_at", None)
     return data
 
 
@@ -398,6 +418,38 @@ def stats(request: Request):
 
 
 # ---------------------------------------------------------------- agent side
+def _agent_job(job_id: str, agent_id: str) -> dict[str, Any]:
+    """Load a job and make sure it still belongs to the calling agent."""
+    job = _job_or_404(job_id)
+    owner = str(job.get("agent_id") or "")
+    if owner and owner != agent_id:
+        raise HTTPException(status_code=409, detail="任务已重新分配给其他 Agent")
+    return job
+
+
+async def _save_upload(upload: UploadFile, target: Path, budget: dict[str, int]) -> int:
+    """Stream an agent upload to disk, enforcing the per-job result budget."""
+    total = 0
+    try:
+        with target.open("wb") as handle:
+            while True:
+                block = await upload.read(1024 * 1024)
+                if not block:
+                    break
+                total += len(block)
+                budget["used"] += len(block)
+                if total > MAX_RESULT_BYTES or budget["used"] > MAX_RESULT_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"结果文件超过 {MAX_RESULT_BYTES // (1024 * 1024)}MB 上限",
+                    )
+                handle.write(block)
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    return total
+
+
 @app.post("/agent/register")
 def agent_register(payload: dict[str, Any], request: Request):
     agent_id = require_agent(request)
@@ -410,11 +462,13 @@ def agent_register(payload: dict[str, Any], request: Request):
 
 
 @app.get("/agent/poll")
-def agent_poll(request: Request, wait: int = 20):
+async def agent_poll(request: Request, wait: int = 20):
+    # Async on purpose: a synchronous long-poll occupied a worker thread for the
+    # whole wait window and could exhaust the thread pool with a few agents.
     agent_id = require_agent(request)
     deadline = time.monotonic() + max(0, min(wait, 30))
     while True:
-        job = store().claim(agent_id)
+        job = await asyncio.to_thread(store().claim, agent_id)
         if job:
             LOGGER.debug("relay claim agent=%s job=%s kind=%s", agent_id, job.get("id"), job.get("kind"))
             task = public_job(job)
@@ -423,7 +477,17 @@ def agent_poll(request: Request, wait: int = 20):
             return {"job": task, "queued": store().stats().get("queued", 0)}
         if time.monotonic() >= deadline:
             return {"job": None, "queued": store().stats().get("queued", 0)}
-        time.sleep(0.8)
+        await asyncio.sleep(0.8)
+
+
+@app.post("/agent/jobs/{job_id}/heartbeat")
+def agent_heartbeat(request: Request, job_id: str):
+    agent_id = require_agent(request)
+    job = _agent_job(job_id, agent_id)
+    if job.get("status") in ("done", "failed", "cancelled"):
+        return {"ok": True, "status": job["status"]}
+    store().update(job_id, heartbeat_at=time.time())
+    return {"ok": True, "status": job.get("status")}
 
 
 @app.get("/agent/jobs/{job_id}/input")
@@ -438,8 +502,8 @@ def agent_job_input(request: Request, job_id: str):
 
 @app.post("/agent/jobs/{job_id}/progress")
 def agent_progress(request: Request, job_id: str, payload: dict[str, Any]):
-    require_agent(request)
-    job = _job_or_404(job_id)
+    agent_id = require_agent(request)
+    job = _agent_job(job_id, agent_id)
     if job.get("status") in ("cancelled", "done", "failed"):
         raise HTTPException(status_code=409, detail="任务已结束")
     updated = store().update(
@@ -447,6 +511,7 @@ def agent_progress(request: Request, job_id: str, payload: dict[str, Any]):
         status="running" if payload.get("status") == "running" else job.get("status", "claimed"),
         stage=str(payload.get("stage") or "处理中")[:120],
         progress=float(payload.get("progress", 0)),
+        heartbeat_at=time.time(),
     )
     return {"ok": True, "job": public_job(updated)}
 
@@ -463,57 +528,50 @@ async def agent_complete(
     elapsed: float = Form(0),
     input_duration: float = Form(0),
 ):
-    require_agent(request)
-    job = _job_or_404(job_id)
+    agent_id = require_agent(request)
+    job = _agent_job(job_id, agent_id)
     if job.get("status") == "cancelled":
         raise HTTPException(status_code=409, detail="任务已取消")
+    if job.get("status") == "done":
+        raise HTTPException(status_code=409, detail="任务已完成，忽略重复上传")
     directory = JOB_DIR / job_id
     directory.mkdir(parents=True, exist_ok=True)
+    budget = {"used": 0}
     output = directory / "output.wav"
     output_path = ""
     if file is not None:
-        with output.open("wb") as handle:
-            while True:
-                block = await file.read(1024 * 1024)
-                if not block:
-                    break
-                handle.write(block)
-        output_path = str(output)
+        if await _save_upload(file, output, budget):
+            output_path = str(output)
+        else:
+            output.unlink(missing_ok=True)
     mp3_path = ""
     if mp3 is not None:
         target = directory / "output.mp3"
-        with target.open("wb") as handle:
-            while True:
-                block = await mp3.read(1024 * 1024)
-                if not block:
-                    break
-                handle.write(block)
-        mp3_path = str(target)
+        if await _save_upload(mp3, target, budget):
+            mp3_path = str(target)
+        else:
+            target.unlink(missing_ok=True)
     segment_info = []
     for index, segment in enumerate(segments):
         target = directory / f"segment-{index:03d}.wav"
-        with target.open("wb") as handle:
-            while True:
-                block = await segment.read(1024 * 1024)
-                if not block:
-                    break
-                handle.write(block)
+        if not await _save_upload(segment, target, budget):
+            target.unlink(missing_ok=True)
+            continue
         segment_info.append({"index": index, "path": str(target), "name": segment.filename or target.name})
     stem_info = []
     for stem in stems:
         name = Path(stem.filename or "stem.wav").stem.replace(" ", "-")[:40] or "stem"
         target = directory / f"stem-{name}.wav"
-        with target.open("wb") as handle:
-            while True:
-                block = await stem.read(1024 * 1024)
-                if not block:
-                    break
-                handle.write(block)
+        if not await _save_upload(stem, target, budget):
+            target.unlink(missing_ok=True)
+            continue
         stem_info.append({"name": name, "path": str(target)})
         if not output_path:
             output_path = str(target)
     try:
-        metrics_obj = json.loads(metrics) if metrics else {}
+        # The agent sends per-run metrics as JSON; ignore anything absurdly big
+        # instead of letting one request hold a huge string in memory.
+        metrics_obj = json.loads(metrics) if metrics and len(metrics) <= 256_000 else {}
     except Exception:
         metrics_obj = {}
     updated = store().update(
@@ -534,8 +592,8 @@ async def agent_complete(
 
 @app.post("/agent/jobs/{job_id}/fail")
 def agent_fail(request: Request, job_id: str, payload: dict[str, Any]):
-    require_agent(request)
-    job = _job_or_404(job_id)
+    agent_id = require_agent(request)
+    job = _agent_job(job_id, agent_id)
     if job.get("status") == "cancelled":
         return {"ok": True}
     updated = store().update(

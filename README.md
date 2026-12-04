@@ -630,6 +630,7 @@ Agent → Relay：
 POST /agent/register
 GET  /agent/poll?wait=20
 GET  /agent/jobs/{id}/input
+POST /agent/jobs/{id}/heartbeat
 POST /agent/jobs/{id}/progress
 POST /agent/jobs/{id}/complete
 POST /agent/jobs/{id}/fail
@@ -667,9 +668,11 @@ Authorization: Bearer relay_xxx
 
 ### 9. 断线、重试与取消
 
-- Agent 领取任务后 **5 分钟**没有进展，Relay 会重新排队；
-- 客户端取消后，Agent 的完成请求会被拒绝；
-- Agent 断线时任务保持 claimed，超时后自动回到 queued；
+- Agent 领取任务后每 **20 秒**上报一次心跳（下载输入、推理、上传结果期间都不中断）；
+- 超过 `RELAY_AGENT_STALE_S`（默认 **120 秒**）没有心跳，`claimed` 或 `running` 的任务都会自动回到 `queued`，由下一个空闲 Agent 领取；
+- 任务被重新分配后，原 Agent 的进度/完成请求会收到 HTTP 409，本地任务同时被取消，避免继续占用显卡；
+- 客户端取消后，Agent 的完成请求同样会被拒绝（409）；
+- `POST /agent/jobs/{id}/complete` 受 `RELAY_MAX_RESULT_MB` 限制，超限返回 413 并删除半截文件；
 - Relay 数据在 `RELAY_DATA`，迁移时复制整个目录即可。
 
 ### 10. Relay 公网密钥管理
@@ -751,7 +754,7 @@ accompaniment_gain_db=0
 model_id=feiyu
 ```
 
-默认分段是 **60 秒 / merge**。
+默认分段是 **60 秒 / merge**。`merge` 只输出合并后的整首；`separate` 在整首之外再写出每段文件（`metrics.segment_files` / `/api/jobs/{id}/segments/{index}/audio`）。`runs` 可取 1–9，用于重复基准测试。
 
 ### 人声分离
 
@@ -899,7 +902,9 @@ Relay 单独设置 `RELAY_LOG_LEVEL=DEBUG`，日志写入 `RELAY_DATA/relay.log`
 | `RELAY_AGENT_TOKEN` | Agent 注册/领取令牌 |
 | `RELAY_PUBLIC_URL` | 对外 URL |
 | `RELAY_DATA` | SQLite 与任务文件目录 |
-| `RELAY_MAX_UPLOAD_MB` | 上传上限 |
+| `RELAY_MAX_UPLOAD_MB` | 客户端上传上限 |
+| `RELAY_MAX_RESULT_MB` | Agent 回传结果上限（默认 400，10 分钟立体声 WAV 约 106MB） |
+| `RELAY_AGENT_STALE_S` | Agent 心跳超时秒数，超时后任务重新排队（默认 120） |
 | `RELAY_LOG_LEVEL` | `INFO` / `DEBUG`，写入 relay.log |
 | `RELAY_CORS_ORIGINS` | 可选，逗号分隔 |
 
@@ -967,9 +972,9 @@ Authorization: Bearer relay_xxx
 - Agent 日志是否有 poll 错误；
 - Relay 的 `data/relay/jobs` 是否可写。
 
-### 任务一直 claimed
+### 任务一直 claimed / running
 
-Agent 领取后 5 分钟没有进展，Relay 会自动重新排队；检查 Agent 日志和本地转换队列。
+Agent 每 20 秒发一次心跳；超过 `RELAY_AGENT_STALE_S`（默认 120 秒）没有心跳，claimed 和 running 的任务都会自动重新排队。若仍卡住，检查 Agent 日志、本地转换队列以及 Relay 的时钟。
 
 ### CUDA OOM
 
@@ -983,6 +988,16 @@ Agent 领取后 5 分钟没有进展，Relay 会自动重新排队；检查 Agen
 - 确认 `scripts/download_models.py --separator` 已执行；
 - 首次加载会慢；
 - `HF_HUB_OFFLINE=1` 已由代码设置，避免联网重试。
+
+---
+
+## 测试
+
+`tests/` 覆盖音频读写、分段规划、Relay 队列状态机（含心跳超时回收），不需要 GPU、模型权重或 torch：
+
+```bash
+python -m unittest discover -s tests -t . -v
+```
 
 ---
 
@@ -1007,6 +1022,7 @@ scripts/             模型/启动/推送/密钥脚本
 models/              模型权重与 model.json
 assets/base/         ContentVec、RMVPE
 docs/                截图与远程部署文档
+tests/               单元测试（unittest，无需 GPU）
 data/                SQLite、任务、日志（运行时生成）
 ```
 

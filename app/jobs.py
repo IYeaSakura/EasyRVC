@@ -28,6 +28,11 @@ def _utcnow() -> str:
 
 
 class JobManager:
+    # Logs used to be rewritten to SQLite on every single line (on top of the
+    # progress update), which doubled the write rate of a long job. Flush at
+    # most this often; progress writes carry the current log snapshot anyway.
+    LOG_FLUSH_SECONDS = 0.75
+
     def __init__(self, db: Database, engine: RVCEngine):
         self.db = db
         self.engine = engine
@@ -41,12 +46,22 @@ class JobManager:
         self._last_progress: dict[str, tuple[str, float, float]] = {}
         self._logs: dict[str, list[dict[str, Any]]] = {}
         self._started: dict[str, float] = {}
+        self._log_flushed: dict[str, float] = {}
         self._worker.start()
 
     # ------------------------------------------------------------------ log
-    def _log(self, job_id: str, message: str, stage: str = "", level: str = "info") -> None:
+    def _log(
+        self,
+        job_id: str,
+        message: str,
+        stage: str = "",
+        level: str = "info",
+        persist: bool = True,
+    ) -> None:
         """Append a structured, timestamped line for the research console."""
         now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        snapshot: list[dict[str, Any]] = []
+        flush = False
         with self._lock:
             entries = self._logs.setdefault(job_id, [])
             entries.append(
@@ -60,11 +75,39 @@ class JobManager:
             )
             if len(entries) > 400:
                 del entries[:-400]
+            if persist:
+                last = self._log_flushed.get(job_id, 0.0)
+                flush = time.monotonic() - last >= self.LOG_FLUSH_SECONDS
+                if flush:
+                    self._log_flushed[job_id] = time.monotonic()
+                    snapshot = list(entries)
         LOGGER.debug("job=%s stage=%s %s", job_id, stage, message)
+        if flush:
+            try:
+                self.db.update(job_id, logs=snapshot)
+            except Exception:
+                pass
+
+    def _flush_logs(self, job_id: str) -> None:
+        """Persist the current in-memory log tail immediately (terminal states)."""
+        with self._lock:
+            snapshot = list(self._logs.get(job_id, []))
+            self._log_flushed[job_id] = time.monotonic()
+        if not snapshot:
+            return
         try:
-            self.db.update(job_id, logs=list(entries))
+            self.db.update(job_id, logs=snapshot)
         except Exception:
             pass
+
+    def _release(self, job_id: str) -> None:
+        """Drop per-job memory after the record has been written."""
+        self._flush_logs(job_id)
+        with self._lock:
+            self._logs.pop(job_id, None)
+            self._started.pop(job_id, None)
+            self._log_flushed.pop(job_id, None)
+            self._last_progress.pop(job_id, None)
 
     # ------------------------------------------------------------------ queue
     def create(
@@ -126,6 +169,7 @@ class JobManager:
         )
         self._logs[job_id] = []
         self._started[job_id] = time.perf_counter()
+        self._log_flushed[job_id] = 0.0
         self._log(
             job_id,
             f"任务创建 · {Path(input_name).name} · {model.manifest.get('name', model.id)} · {device.upper()} / F0 {f0_device.upper()}",
@@ -192,13 +236,19 @@ class JobManager:
                 if stage == last_stage and fraction - last_value < 0.015 and now - last_at < 0.6:
                     return
             self._last_progress[job_id] = (stage, fraction, now)
+        # Append the log line and persist it together with the progress in a
+        # single UPDATE instead of writing the same row twice.
+        self._log(job_id, detail, stage=stage, persist=False)
+        with self._lock:
+            snapshot = list(self._logs.get(job_id, []))
+            self._log_flushed[job_id] = time.monotonic()
         self.db.update(
             job_id,
             status="running",
             stage=detail,
             progress=max(0.0, min(1.0, fraction)),
+            logs=snapshot,
         )
-        self._log(job_id, detail, stage=stage)
 
     def _process(self, job: dict[str, Any]) -> None:
         job_id = job["id"]
@@ -307,7 +357,7 @@ class JobManager:
         finally:
             with self._lock:
                 self._cancelled.discard(job_id)
-                self._last_progress.pop(job_id, None)
+            self._release(job_id)
 
     def _process_separation(self, job: dict[str, Any], started: float, directory: Path) -> None:
         """Demucs-only job: write vocals and accompaniment, no RVC inference."""
@@ -380,7 +430,7 @@ class JobManager:
         finally:
             with self._lock:
                 self._cancelled.discard(job_id)
-                self._last_progress.pop(job_id, None)
+            self._release(job_id)
 
     # --------------------------------------------------------------- read API
     @staticmethod

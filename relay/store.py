@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .config import DB_PATH, ensure_directories
+from .config import AGENT_STALE_SECONDS, DB_PATH, ensure_directories
 
 
 def utcnow() -> str:
@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     elapsed       REAL NOT NULL DEFAULT 0,
     error         TEXT NOT NULL DEFAULT '',
     agent_id      TEXT NOT NULL DEFAULT '',
-    claimed_at    REAL NOT NULL DEFAULT 0
+    claimed_at    REAL NOT NULL DEFAULT 0,
+    heartbeat_at  REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_relay_jobs_status ON jobs(status, created_at);
 CREATE TABLE IF NOT EXISTS agents (
@@ -56,6 +57,15 @@ CREATE TABLE IF NOT EXISTS agents (
 """
 
 JSON_FIELDS = {"params", "metrics", "segments", "stems"}
+
+# A job is abandoned when its agent stopped heartbeating. ``claimed_at`` is the
+# initial heartbeat so a freshly claimed job is never reclaimed immediately.
+_REQUEUE_STALE_SQL = (
+    "UPDATE jobs SET status='queued', claimed_at=0, heartbeat_at=0,"
+    " stage='重新排队', updated_at=?"
+    " WHERE status IN ('claimed','running')"
+    " AND COALESCE(NULLIF(heartbeat_at, 0), claimed_at) < ?"
+)
 
 
 def _decode(row: sqlite3.Row) -> dict[str, Any]:
@@ -88,6 +98,8 @@ class RelayStore:
                 self._conn.execute("ALTER TABLE jobs ADD COLUMN elapsed REAL NOT NULL DEFAULT 0")
             if "stems" not in columns:
                 self._conn.execute("ALTER TABLE jobs ADD COLUMN stems TEXT NOT NULL DEFAULT '[]'")
+            if "heartbeat_at" not in columns:
+                self._conn.execute("ALTER TABLE jobs ADD COLUMN heartbeat_at REAL NOT NULL DEFAULT 0")
             self._conn.commit()
 
     def close(self) -> None:
@@ -141,7 +153,7 @@ class RelayStore:
         allowed = {
             "status", "stage", "progress", "input_name", "input_path", "input_duration",
             "output_path", "mp3_path", "segments", "stems", "params", "metrics", "elapsed", "error",
-            "agent_id", "claimed_at", "model_id", "model_label", "device", "f0_device",
+            "agent_id", "claimed_at", "heartbeat_at", "model_id", "model_label", "device", "f0_device",
         }
         clean: dict[str, Any] = {}
         for key, value in fields.items():
@@ -154,6 +166,8 @@ class RelayStore:
             elif key in ("input_duration", "elapsed"):
                 clean[key] = float(value)
             elif key == "claimed_at":
+                clean[key] = float(value)
+            elif key == "heartbeat_at":
                 clean[key] = float(value)
             else:
                 clean[key] = value
@@ -168,23 +182,31 @@ class RelayStore:
             self._conn.commit()
         return self.get(job_id)
 
+    def requeue_stale(self, now: float | None = None) -> int:
+        """Return jobs of vanished agents to the queue; used by the janitor."""
+        cutoff = (time.time() if now is None else now) - AGENT_STALE_SECONDS
+        with self._lock:
+            cursor = self._conn.execute(_REQUEUE_STALE_SQL, (utcnow(), cutoff))
+            self._conn.commit()
+            return cursor.rowcount
+
     def claim(self, agent_id: str) -> dict[str, Any] | None:
+        now = time.time()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
-            # Requeue jobs whose agent disappeared mid-task.
+            # Requeue jobs whose agent disappeared mid-task before handing out
+            # new work; the background janitor does the same while idle.
             self._conn.execute(
-                "UPDATE jobs SET status='queued', agent_id='', claimed_at=0, stage='重新排队'"
-                " WHERE status='claimed' AND claimed_at > 0 AND claimed_at < ?",
-                (time.time() - 300,),
+                _REQUEUE_STALE_SQL, (utcnow(), now - AGENT_STALE_SECONDS)
             )
             row = self._conn.execute(
                 "SELECT * FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1"
             ).fetchone()
             if row:
                 self._conn.execute(
-                    "UPDATE jobs SET status='claimed', stage='已领取', agent_id=?, claimed_at=?, updated_at=?"
-                    " WHERE id=?",
-                    (agent_id, time.time(), utcnow(), row["id"]),
+                    "UPDATE jobs SET status='claimed', stage='已领取', agent_id=?,"
+                    " claimed_at=?, heartbeat_at=?, updated_at=? WHERE id=?",
+                    (agent_id, now, now, utcnow(), row["id"]),
                 )
                 self._conn.commit()
                 return self.get(row["id"])

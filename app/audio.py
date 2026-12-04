@@ -96,7 +96,7 @@ def _decode_miniaudio(path: Path, target_sr: int, channels: int = 1) -> np.ndarr
     return audio.reshape(-1)
 
 
-def _decode_ffmpeg(path: Path, target_sr: int) -> np.ndarray:
+def _decode_ffmpeg(path: Path, target_sr: int, channels: int = 1) -> np.ndarray:
     ffmpeg = ffmpeg_executable()
     if ffmpeg is None:
         raise AudioError("没有可用的音频解码器（miniaudio/ffmpeg）")
@@ -113,7 +113,7 @@ def _decode_ffmpeg(path: Path, target_sr: int) -> np.ndarray:
             str(path),
             "-vn",
             "-ac",
-            "1",
+            str(int(channels)),
             "-ar",
             str(int(target_sr)),
             "-c:a",
@@ -123,7 +123,12 @@ def _decode_ffmpeg(path: Path, target_sr: int) -> np.ndarray:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
         if result.returncode != 0:
             raise AudioError(result.stderr.strip()[-400:] or "ffmpeg 解码失败")
-        return read_wav(tmp_path).reshape(-1)
+        frames, file_channels = _read_wav_frames(tmp_path)
+        if channels == 2:
+            if file_channels == 1:
+                frames = np.column_stack([frames, frames])
+            return frames
+        return frames.mean(axis=1) if frames.ndim > 1 else frames.reshape(-1)
     finally:
         tmp_path.unlink(missing_ok=True)
 
@@ -154,10 +159,27 @@ def decode_audio(path: str | Path, target_sr: int = 16000) -> np.ndarray:
 def decode_stereo(path: str | Path, target_sr: int = 44100) -> np.ndarray:
     """Decode any supported input to float32 stereo (samples, 2)."""
     path = Path(path)
+    if not path.is_file():
+        raise AudioError(f"文件不存在: {path}")
+    errors: list[str] = []
     try:
-        return _decode_miniaudio(path, target_sr, channels=2)
+        audio = _decode_miniaudio(path, target_sr, channels=2)
+        if audio.size:
+            return np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0).astype(
+                np.float32
+            )
     except Exception as exc:
-        raise AudioError(f"无法解码为立体声: {exc}") from exc
+        errors.append(f"miniaudio: {exc}")
+    try:
+        audio = _decode_ffmpeg(path, target_sr, channels=2)
+        if audio.size:
+            return np.nan_to_num(audio, nan=0.0, posinf=0.0, neginf=0.0).astype(
+                np.float32
+            )
+        errors.append("ffmpeg: 没有可解码的采样")
+    except Exception as exc:
+        errors.append(f"ffmpeg: {exc}")
+    raise AudioError("无法解码为立体声：" + " | ".join(errors))
 
 
 def write_wav_stereo(path: str | Path, audio: np.ndarray, sample_rate: int) -> None:
@@ -179,7 +201,12 @@ def write_wav_stereo(path: str | Path, audio: np.ndarray, sample_rate: int) -> N
         handle.writeframes(pcm.tobytes())
 
 
-def read_wav(path: str | Path) -> np.ndarray:
+def _read_wav_frames(path: str | Path) -> tuple[np.ndarray, int]:
+    """Read a PCM WAV as float32 frames, keeping the channel layout.
+
+    Returns ``(samples, channels)`` where samples is 1-D for mono and
+    ``(frames, channels)`` for multi-channel audio.
+    """
     with wave.open(str(path), "rb") as handle:
         channels = handle.getnchannels()
         width = handle.getsampwidth()
@@ -203,7 +230,25 @@ def read_wav(path: str | Path) -> np.ndarray:
     else:
         raise AudioError(f"不支持的 WAV 位深: {width * 8} bit")
     if channels > 1:
-        data = data.reshape(-1, channels).mean(axis=1)
+        data = data.reshape(-1, channels)
+    return data.astype(np.float32), channels
+
+
+def read_wav(path: str | Path) -> np.ndarray:
+    data, channels = _read_wav_frames(path)
+    if channels > 1:
+        data = data.mean(axis=1)
+    return data.reshape(-1).astype(np.float32)
+
+
+def read_wav_stereo(path: str | Path) -> np.ndarray:
+    """Read a WAV as ``(frames, 2)`` float32, duplicating mono input."""
+    data, channels = _read_wav_frames(path)
+    if channels == 1:
+        mono = data.reshape(-1)
+        return np.column_stack([mono, mono]).astype(np.float32)
+    if channels > 2:
+        data = data[:, :2]
     return data.astype(np.float32)
 
 
@@ -234,7 +279,7 @@ def encode_mp3(wav_path: str | Path, mp3_path: str | Path, bitrate: int = 192) -
         sample_rate = handle.getframerate()
         channels = handle.getnchannels()
     if channels == 2:
-        audio = decode_stereo(wav_path, int(sample_rate))
+        audio = read_wav_stereo(wav_path)
     else:
         audio = read_wav(wav_path)
     encoder = lameenc.Encoder()

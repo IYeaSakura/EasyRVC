@@ -20,6 +20,7 @@ from .logging_setup import LOGGER
 from .config import (
     BASE_ASSETS,
     MAX_DURATION_SECONDS,
+    MAX_RUNS,
     ModelState,
     base_asset_status,
     get_model,
@@ -238,6 +239,49 @@ class RVCEngine:
             self._dispose()
             self._last_error = ""
 
+    def _warm_up(self, converter: Any, f0_method: str) -> float:
+        """Run one short inference so one-off costs stay out of the measured runs.
+
+        Constructing the pitch extractor and letting cuDNN pick/allocate its
+        workspace happen only on the first real call. Without this warm-up the
+        first benchmark run is systematically slower than later ones.
+        """
+        sample_rate = 16000
+        length = sample_rate  # 1 s is long enough to survive VAD trimming
+        t = np.arange(length, dtype=np.float32) / sample_rate
+        tone = (0.08 * np.sin(2 * np.pi * 220.0 * t)).astype(np.float32)
+        started = time.perf_counter()
+        try:
+            converter.vc.pipeline(
+                model=converter.hubert_model,
+                net_g=converter.net_g,
+                sid=0,
+                audio=tone,
+                pitch=0,
+                f0_method=f0_method,
+                file_index="",
+                index_rate=0.0,
+                pitch_guidance=bool(converter.use_f0),
+                volume_envelope=1.0,
+                version=str(converter.version),
+                protect=0.33,
+                f0_autotune=False,
+                f0_autotune_strength=1.0,
+                proposed_pitch=False,
+                proposed_pitch_threshold=155.0,
+            )
+            return round(time.perf_counter() - started, 3)
+        except Exception as exc:
+            if "out of memory" in str(exc).lower():
+                # Let ensure_loaded() dispose the model and report a real error
+                # instead of keeping a half-initialised GPU state.
+                raise
+            LOGGER.debug("warm-up skipped: %s", exc)
+            return 0.0
+        finally:
+            converter.vc.progress_callback = None
+            converter.vc.metrics = {}
+
     def ensure_loaded(
         self,
         model_id: str = "feiyu",
@@ -323,9 +367,10 @@ class RVCEngine:
                 converter.vc.progress_callback = None
                 converter.vc.metrics = {}
 
-                # Preload pitch models and run a short warm-up before the first
-                # measured run. Otherwise RMVPE construction and cuDNN workspace
-                # allocation pollute run #1 and make 1/3/5-run benchmarks noisy.
+                # Preload pitch models, then run a real one-second warm-up before
+                # the first measured run (see ``_warm_up``). Without it RMVPE
+                # construction and cuDNN workspace allocation pollute run #1 and
+                # make 1/3/5-run benchmarks noisy.
                 from rvc.lib.predictors.f0 import RMVPE as RMVPEPredictor, YIN
 
                 converter.vc.f0_models["yin"] = YIN(
@@ -342,6 +387,9 @@ class RVCEngine:
                 converter.vc.metrics = {}
 
                 load_seconds = time.perf_counter() - started
+                warmup_seconds = self._warm_up(
+                    converter, "rmvpe" if assets["rmvpe"]["ready"] else "yin"
+                )
                 vram_model = None
                 if device == "gpu":
                     vram_model = _mb(torch.cuda.memory_allocated(0))
@@ -362,17 +410,19 @@ class RVCEngine:
                         "f0": bool(converter.use_f0),
                         "speakers": int(converter.n_spk or 1),
                         "rmvpe": bool(assets["rmvpe"]["ready"]),
+                        "warmup_s": warmup_seconds,
                     },
                 )
                 self._loaded = loaded
                 self._load_count += 1
                 self._last_error = ""
                 if progress:
+                    warm = f" + 预热 {warmup_seconds:.1f}s" if warmup_seconds else ""
                     progress(
                         "loading",
                         0.10,
                         f"模型已加载到 {'GPU' if device == 'gpu' else 'CPU'}"
-                        f"（{load_seconds:.1f}s）",
+                        f"（{load_seconds:.1f}s{warm}）",
                     )
                 return loaded, round(load_seconds, 3)
             except Exception as exc:
@@ -447,8 +497,8 @@ class RVCEngine:
         progress: ProgressFn | None = None,
         cancel: CancelFn | None = None,
     ) -> ConversionResult:
-        if request.runs < 1 or request.runs > 9:
-            raise EngineError("重复运行次数必须在 1–9 之间")
+        if request.runs < 1 or request.runs > MAX_RUNS:
+            raise EngineError(f"重复运行次数必须在 1–{MAX_RUNS} 之间")
         if request.device not in ("gpu", "cpu"):
             raise EngineError("device 必须是 gpu 或 cpu")
         if request.f0_method not in ("rmvpe", "yin"):
@@ -688,15 +738,19 @@ class RVCEngine:
             vocal_tmp = Path(request.output_path).parent / "converted_vocal.wav"
             audio_io.write_wav(vocal_tmp, output, output_sr)
             mix_started = time.perf_counter()
-            output, output_sr = separator.mix(
-                vocal_tmp,
-                separation.instrumental,
-                request.output_path,
-                vocal_sr=output_sr,
-                sample_rate=separation.sample_rate,
-                vocal_gain_db=request.vocal_gain_db,
-                accompaniment_gain_db=request.accompaniment_gain_db,
-            )
+            try:
+                output, output_sr = separator.mix(
+                    vocal_tmp,
+                    separation.instrumental,
+                    request.output_path,
+                    vocal_sr=output_sr,
+                    sample_rate=separation.sample_rate,
+                    vocal_gain_db=request.vocal_gain_db,
+                    accompaniment_gain_db=request.accompaniment_gain_db,
+                )
+            finally:
+                # Temp vocal track is only an input to the mixer.
+                vocal_tmp.unlink(missing_ok=True)
             mix_seconds = time.perf_counter() - mix_started
         else:
             if progress:
@@ -705,7 +759,10 @@ class RVCEngine:
             audio_io.write_wav(request.output_path, output, output_sr)
 
         segment_files: list[dict[str, Any]] = []
-        if len(segment_plan) > 1:
+        # "merge" keeps a single continuous track; "separate" additionally
+        # writes one file per segment for download. The merged track is always
+        # produced because it is the primary result.
+        if len(segment_plan) > 1 and request.segment_action == "separate":
             segments_dir = Path(request.output_path).parent / "segments"
             segments_dir.mkdir(parents=True, exist_ok=True)
             for index, (seg_start, seg_end) in enumerate(segment_plan):
@@ -745,6 +802,7 @@ class RVCEngine:
             "output_duration_s": round(len(output) / output_sr, 3),
             "model_load_s": load_seconds,
             "engine_load_s": load_seconds,
+            "warmup_s": loaded.extra.get("warmup_s", 0.0),
             "total_s": round(elapsed_all, 3),
             "separation_s": round(separation.elapsed, 3) if separation else 0.0,
             "mix_s": round(mix_seconds, 3),

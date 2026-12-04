@@ -193,6 +193,7 @@ Agent 端接口（只给本地 agent 使用）：
 POST /agent/register
 GET  /agent/poll?wait=20
 GET  /agent/jobs/{id}/input
+POST /agent/jobs/{id}/heartbeat
 POST /agent/jobs/{id}/progress
 POST /agent/jobs/{id}/complete
 POST /agent/jobs/{id}/fail
@@ -200,7 +201,9 @@ POST /agent/jobs/{id}/fail
 
 ### 4. 断线与取消
 
-- Agent 领取任务后 5 分钟没有进展，Relay 会把任务重新排队；
+- Agent 每 20 秒上报一次心跳，下载输入/推理/上传结果期间都在上报；
+- 超过 `RELAY_AGENT_STALE_S`（默认 120 秒）没有心跳，`claimed` 和 `running` 的任务都会重新排队；
+- 任务被重新分配后，原 Agent 的进度/完成请求收到 409，本地任务会被取消；
 - 客户端 `POST /api/jobs/{id}/cancel` 后，Agent 的后续完成请求会被拒绝；
 - Relay 默认单 Agent 语义；多个 Agent 也可以部署，任务由先领取者处理。
 
@@ -226,6 +229,8 @@ POST /agent/jobs/{id}/fail
 | `RELAY_AGENT_TOKEN` | Agent 注册/领取任务令牌 |
 | `RELAY_PUBLIC_URL` | Relay 对外 URL |
 | `RELAY_DATA` | Relay SQLite 和文件目录 |
+| `RELAY_MAX_RESULT_MB` | Agent 回传结果上限，默认 400 |
+| `RELAY_AGENT_STALE_S` | 心跳超时后任务重新排队，默认 120 |
 | `RELAY_URL` | Agent 连接的 Relay URL |
 | `EASYRVC_URL` | 本地 EasyRVC URL |
 | `EASYRVC_API_KEY` | 本地 EasyRVC 也开公网模式时 Agent 使用的密钥 |
