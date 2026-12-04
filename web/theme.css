@@ -87,7 +87,7 @@ body {
 
 /* header */
 .topbar { background: var(--topbar); border-bottom-color: var(--line); }
-.brand-mark { background: var(--brand-bg); color: var(--brand-text); }
+.brand-mark { background: transparent; color: var(--brand-text); }
 .brand-type strong { color: var(--text); }
 .brand-type small { color: var(--faint); }
 .tab { color: var(--muted); }

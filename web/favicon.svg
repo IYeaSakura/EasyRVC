@@ -1,9 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="13" fill="#242720"/>
-  <rect x="9" y="17" width="46" height="30" rx="3.5" fill="#f3eee2"/>
-  <circle cx="23" cy="31" r="7" fill="none" stroke="#b84c2f" stroke-width="3"/>
-  <circle cx="41" cy="31" r="7" fill="none" stroke="#b84c2f" stroke-width="3"/>
-  <path d="M27 31h10" stroke="#b84c2f" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M15 43h34" stroke="#242720" stroke-width="3" stroke-linecap="round"/>
-  <path d="M23 23.5l-3 15M41 23.5l3 15" stroke="#242720" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EasyRVC">
+  <title>EasyRVC</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c65c3d"/>
+      <stop offset="1" stop-color="#9c3a24"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+  <g fill="#fbf1e6">
+    <rect x="96" y="218" width="36" height="76" rx="18"/>
+    <rect x="156" y="176" width="36" height="160" rx="18"/>
+    <rect x="216" y="124" width="36" height="264" rx="18"/>
+    <rect x="276" y="176" width="36" height="160" rx="18"/>
+    <rect x="336" y="218" width="36" height="76" rx="18"/>
+  </g>
+  <path d="M410 78l10 24 24 10-24 10-10 24-10-24-24-10 24-10z" fill="#fbf1e6" opacity=".92"/>
 </svg>
