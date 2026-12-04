@@ -34,6 +34,29 @@ SUPPORTED_EXTENSIONS = {
     ".oga": "audio/ogg",
 }
 
+# ------------------------------------------------------------------ song fetch
+# Searching and downloading from public music sources happens on the compute
+# node only; the relay forwards these tasks to an agent instead of running them.
+SONG_FETCH_ENABLED = os.environ.get("EASYRVC_SONG_FETCH", "1").strip().lower() not in {
+    "0",
+    "false",
+    "no",
+    "off",
+}
+SONG_SOURCES = tuple(
+    name
+    for name in (
+        item.strip().lower()
+        for item in os.environ.get("EASYRVC_SONG_SOURCES", "bilibili,netease,qq,kugou").split(",")
+    )
+    if name
+) or ("bilibili", "netease", "qq", "kugou")
+# One song is a few MB; the cap only guards against an accidental video stream.
+SONG_DOWNLOAD_BYTES = int(os.environ.get("EASYRVC_SONG_DOWNLOAD_MB", "200")) * 1024 * 1024
+SONG_PROXY = os.environ.get("EASYRVC_SONG_PROXY", "").strip()
+BILI_COOKIES = os.environ.get("EASYRVC_BILI_COOKIES", "").strip()
+QQ_COOKIES = os.environ.get("EASYRVC_QQ_COOKIES", "").strip()
+
 # The model package is a public, fan-made voice library. Keep attribution and
 # the author's non-commercial condition visible in the UI and README.
 FEIYU_MANIFEST: dict[str, Any] = {

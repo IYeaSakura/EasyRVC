@@ -30,3 +30,5 @@ test_tone.wav
 models/imported/
 easyrvc-agent-*/
 easyrvc-upload-*/
+easyrvc-song-*/
+.tmp-test/

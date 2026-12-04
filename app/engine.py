@@ -18,7 +18,6 @@ from . import audio as audio_io
 from . import separator
 from .logging_setup import LOGGER
 from .config import (
-    BASE_ASSETS,
     MAX_DURATION_SECONDS,
     MAX_RUNS,
     ModelState,

@@ -7,11 +7,15 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
-from .config import DATA_DIR, DB_PATH, ensure_directories
+from .config import DB_PATH, ensure_directories
 
 JSON_FIELDS = {"params", "metrics", "runs", "logs"}
+# Get-song jobs are downloads, not conversions. They keep their own record but
+# stay out of the research console, its charts and its statistics.
+FETCH_TASK = "song_fetch"
+_FETCH_MARK = '"task": "song_fetch"'
 ALLOWED_FIELDS = {
     "updated_at",
     "status",
@@ -177,6 +181,8 @@ class Database:
         offset: int = 0,
         device: str | None = None,
         status: str | None = None,
+        task: str | None = None,
+        exclude_fetch: bool = True,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         args: list[Any] = []
@@ -186,6 +192,12 @@ class Database:
         if status:
             clauses.append("status=?")
             args.append(status)
+        if task:
+            clauses.append("params LIKE ?")
+            args.append(f'%"task": "{task}"%')
+        elif exclude_fetch:
+            clauses.append("params NOT LIKE ?")
+            args.append(f"%{_FETCH_MARK}%")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         args.extend([max(1, min(500, int(limit))), max(0, int(offset))])
         with self._lock:
@@ -195,25 +207,28 @@ class Database:
             ).fetchall()
         return [_decode(row) for row in rows]
 
-    def recent_done(self, limit: int = 200) -> list[dict[str, Any]]:
+    def recent_done(self, limit: int = 200, exclude_fetch: bool = True) -> list[dict[str, Any]]:
+        clause = "" if not exclude_fetch else f" AND params NOT LIKE '%{_FETCH_MARK}%'"
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM jobs WHERE status='done' ORDER BY created_at DESC LIMIT ?",
+                "SELECT * FROM jobs WHERE status='done'" + clause
+                + " ORDER BY created_at DESC LIMIT ?",
                 (max(1, min(2000, int(limit))),),
             ).fetchall()
         return [_decode(row) for row in rows]
 
     def stats(self) -> dict[str, Any]:
+        skip = f" AND params NOT LIKE '%{_FETCH_MARK}%'"
         with self._lock:
-            total = self._conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+            total = self._conn.execute("SELECT COUNT(*) FROM jobs WHERE 1=1" + skip).fetchone()[0]
             done = self._conn.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status='done'"
+                "SELECT COUNT(*) FROM jobs WHERE status='done'" + skip
             ).fetchone()[0]
             failed = self._conn.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status='failed'"
+                "SELECT COUNT(*) FROM jobs WHERE status='failed'" + skip
             ).fetchone()[0]
             cancelled = self._conn.execute(
-                "SELECT COUNT(*) FROM jobs WHERE status='cancelled'"
+                "SELECT COUNT(*) FROM jobs WHERE status='cancelled'" + skip
             ).fetchone()[0]
         rows = self.recent_done(2000)
 

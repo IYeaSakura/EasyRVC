@@ -12,7 +12,6 @@ import asyncio
 import base64
 import os
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
