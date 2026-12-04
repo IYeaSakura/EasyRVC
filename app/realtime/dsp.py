@@ -240,26 +240,60 @@ class LoudnessNormalizer:
 
 
 class LevelGate:
-    """RMS gate with hangover: silence never reaches the model.
+    """RMS gate with hangover and an adaptive noise floor.
 
     Feeding silence to RVC produces the amplified noise floor that made the
     old implementation sound like static, so the gate is part of the audio
-    path rather than an optional effect.
+    path rather than an optional effect. A fixed threshold cannot serve both
+    a quiet room and a noisy one, so the gate also tracks the noise floor and
+    opens relative to it.
     """
 
-    def __init__(self, threshold_db: float, hang_ms: int, sample_rate: int) -> None:
+    def __init__(
+        self,
+        threshold_db: float,
+        hang_ms: int,
+        sample_rate: int,
+        margin_db: float = 12.0,
+        adaptive: bool = True,
+        floor_db: float = -70.0,
+    ) -> None:
         self.threshold_db = float(threshold_db)
         self._hang = max(0, int(sample_rate * hang_ms / 1000))
+        self._margin = float(margin_db)
+        self._adaptive = bool(adaptive)
+        self._floor_db = float(floor_db)
+        self._floor = 10.0 ** (self._floor_db / 20.0)
         self._open_for = 0
         self._level_db = -120.0
+        self._noise = 0.0
+        self._threshold = float(threshold_db)
 
     @property
     def level_db(self) -> float:
         return round(self._level_db, 1)
 
     @property
+    def noise_db(self) -> float:
+        if self._noise <= 1e-9:
+            return -120.0
+        return round(20.0 * float(np.log10(self._noise)), 1)
+
+    @property
+    def threshold(self) -> float:
+        return round(self._threshold, 1)
+
+    @property
     def open(self) -> bool:
         return self._open_for > 0
+
+    def _track_noise(self, rms: float) -> None:
+        # Follow the floor downwards quickly and upwards very slowly, so a
+        # sustained noise source becomes the new reference level.
+        if rms < self._noise or self._noise <= 1e-9:
+            self._noise = rms * 0.7 + self._noise * 0.3
+        else:
+            self._noise = rms * 0.002 + self._noise * 0.998
 
     def update(self, block: np.ndarray) -> bool:
         audio = np.asarray(block, dtype=np.float32).reshape(-1)
@@ -267,7 +301,14 @@ class LevelGate:
             return self.open
         rms = float(np.sqrt(np.mean(audio * audio) + 1e-12))
         self._level_db = 20.0 * float(np.log10(rms + 1e-12))
-        if self._level_db >= self.threshold_db:
+        if self._adaptive:
+            self._track_noise(rms)
+            noise_db = 20.0 * float(np.log10(self._noise + 1e-12))
+            target = max(self._floor_db, noise_db + self._margin)
+            self._threshold = 0.9 * self._threshold + 0.1 * target
+        else:
+            self._threshold = self.threshold_db
+        if self._level_db >= self._threshold:
             self._open_for = self._hang
         else:
             self._open_for = max(0, self._open_for - audio.size)
@@ -276,6 +317,7 @@ class LevelGate:
     def reset(self) -> None:
         self._open_for = 0
         self._level_db = -120.0
+        self._threshold = self.threshold_db
 
 
 class WindowPlanner:
@@ -309,8 +351,10 @@ def equal_power_fade(length: int) -> tuple[np.ndarray, np.ndarray]:
     return ramp.astype(np.float32), (1.0 - ramp).astype(np.float32)
 
 
-def best_alignment(needle: np.ndarray, haystack: np.ndarray, search: int, tilt: float = 0.0) -> int:
-    """SOLA alignment: offset in ``[0, search]`` maximising normalised xcorr.
+def best_alignment_with_score(
+    needle: np.ndarray, haystack: np.ndarray, search: int, tilt: float = 0.0
+) -> tuple[int, float]:
+    """SOLA alignment returning the offset and its normalised correlation.
 
     ``tilt`` adds a small penalty proportional to the offset, so equally good
     candidates resolve to the smallest shift. Without it the winning offset
@@ -320,7 +364,7 @@ def best_alignment(needle: np.ndarray, haystack: np.ndarray, search: int, tilt: 
     haystack = np.asarray(haystack, dtype=np.float32).reshape(-1)
     size = needle.size
     if size == 0 or haystack.size < size or search <= 0:
-        return 0
+        return 0, 0.0
     search = int(min(search, haystack.size - size))
     windows = np.lib.stride_tricks.sliding_window_view(haystack[: search + size], size)
     denom = np.linalg.norm(windows, axis=1) * (float(np.linalg.norm(needle)) + 1e-9)
@@ -328,7 +372,13 @@ def best_alignment(needle: np.ndarray, haystack: np.ndarray, search: int, tilt: 
     if tilt:
         offsets = np.arange(scores.size, dtype=np.float32) / max(1, search)
         scores = scores - float(tilt) * offsets
-    return int(np.argmax(scores))
+    best = int(np.argmax(scores))
+    return best, float(scores[best])
+
+
+def best_alignment(needle: np.ndarray, haystack: np.ndarray, search: int, tilt: float = 0.0) -> int:
+    """SOLA alignment: offset in ``[0, search]`` maximising normalised xcorr."""
+    return best_alignment_with_score(needle, haystack, search, tilt)[0]
 
 
 class SolaJoiner:
@@ -354,6 +404,7 @@ class SolaJoiner:
         self._carry: np.ndarray | None = None
         self._link: np.ndarray | None = None
         self.last_offset = 0
+        self.last_score = 0.0
 
     @property
     def fade(self) -> int:
@@ -367,6 +418,7 @@ class SolaJoiner:
         self._carry = None
         self._link = None
         self.last_offset = 0
+        self.last_score = 0.0
 
     def join(self, segment: np.ndarray, emit_length: int) -> np.ndarray:
         segment = np.asarray(segment, dtype=np.float32).reshape(-1)
@@ -379,14 +431,16 @@ class SolaJoiner:
             self._carry = segment[emit_length : emit_length + self._fade].copy()
             self._link = out[-self._fade :].copy()
             self.last_offset = 0
+            self.last_score = 0.0
             return out
-        offset = (
-            best_alignment(self._link, segment, self._search, self._tilt)
+        offset, score = (
+            best_alignment_with_score(self._link, segment, self._search, self._tilt)
             if self._search
-            else 0
+            else (0, 0.0)
         )
         offset = max(0, min(offset, segment.size - need))
         self.last_offset = offset
+        self.last_score = score
         head = segment[offset : offset + self._fade]
         blended = head * self._fade_in + self._carry * self._fade_out
         tail = segment[offset + self._fade : offset + emit_length]
@@ -410,3 +464,107 @@ class SoftLimiter:
         if peak > self._ceiling:
             audio = np.tanh(audio / peak * 1.2) * self._ceiling
         return audio.astype(np.float32)
+
+
+class SoftCompressor:
+    """Feed-forward compressor with attack/release, used on the monitor path.
+
+    RVC output peaks on plosives and on the first syllable after a pause.
+    A gentle compressor with a fast attack and a slower release keeps those
+    peaks from clipping without the pumping of a limiter.
+    """
+
+    def __init__(
+        self,
+        sample_rate: int,
+        threshold_db: float = -20.0,
+        ratio: float = 2.5,
+        attack_ms: float = 5.0,
+        release_ms: float = 120.0,
+        makeup_db: float = 0.0,
+    ) -> None:
+        self._threshold = float(10.0 ** (threshold_db / 20.0))
+        self._ratio = max(1.0, float(ratio))
+        self._attack = max(1, int(sample_rate * attack_ms / 1000))
+        self._release = max(1, int(sample_rate * release_ms / 1000))
+        self._makeup = float(10.0 ** (makeup_db / 20.0))
+        self._envelope = 0.0
+
+    def _gain_for(self, level: float) -> float:
+        if level <= self._threshold or level <= 1e-9:
+            return 1.0
+        over = level / self._threshold
+        compressed = self._threshold * (over ** (1.0 / self._ratio))
+        return min(1.0, compressed / level) * self._makeup
+
+    def process(self, block: np.ndarray) -> np.ndarray:
+        audio = np.asarray(block, dtype=np.float32).reshape(-1)
+        if audio.size == 0:
+            return audio
+        gains = np.empty(audio.size, dtype=np.float32)
+        envelope = self._envelope
+        for index, sample in enumerate(audio):
+            magnitude = abs(float(sample))
+            if magnitude > envelope:
+                alpha = 1.0 / self._attack
+                envelope = magnitude * alpha + envelope * (1.0 - alpha)
+            else:
+                alpha = 1.0 / self._release
+                envelope = magnitude * alpha + envelope * (1.0 - alpha)
+            gains[index] = self._gain_for(envelope)
+        self._envelope = envelope
+        return (audio * gains).astype(np.float32)
+
+
+class OutputChain:
+    """Monitor-side polish: rumble filter, glue compression, de-ess, ceiling.
+
+    The chain is deliberately gentle. It removes artefacts that the neural
+    vocoder tends to produce (a 70 Hz rumble bed, sibilance around 6–9 kHz
+    and sharp plosive peaks) without touching the timbre the model produced.
+    """
+
+    def __init__(
+        self,
+        sample_rate: int,
+        highpass_hz: float = 70.0,
+        compressor: bool = True,
+        threshold_db: float = -20.0,
+        ratio: float = 2.5,
+        de_ess: bool = True,
+        smooth_hz: float = 7000.0,
+        smooth_amount: float = 0.35,
+        ceiling: float = 0.98,
+    ) -> None:
+        self._highpass = StatefulHighPass(sample_rate, highpass_hz)
+        self._compressor = (
+            SoftCompressor(sample_rate, threshold_db=threshold_db, ratio=ratio)
+            if compressor
+            else None
+        )
+        self._smooth_amount = float(max(0.0, min(1.0, smooth_amount)))
+        self._smooth = None
+        if de_ess and self._smooth_amount > 0:
+            # A one-pole low-pass mixed with the dry signal attenuates the
+            # sibilance band without ringing the way a peaking EQ does.
+            cutoff = min(max(smooth_hz, 1000.0), sample_rate * 0.45)
+            alpha = float(
+                np.exp(-2.0 * np.pi * cutoff / max(1.0, float(sample_rate)))
+            )
+            self._smooth = (alpha, np.zeros(1, dtype=np.float64))
+        self._limiter = SoftLimiter(ceiling)
+
+    def process(self, block: np.ndarray) -> np.ndarray:
+        audio = self._highpass.process(block)
+        if self._compressor is not None:
+            audio = self._compressor.process(audio)
+        if self._smooth is not None:
+            alpha, state = self._smooth
+            b = np.array([1.0 - alpha], dtype=np.float64)
+            a = np.array([1.0, -alpha], dtype=np.float64)
+            low, state = signal.lfilter(b, a, audio.astype(np.float64), zi=state)
+            self._smooth = (alpha, state)
+            dry = audio.astype(np.float64)
+            mixed = (1.0 - self._smooth_amount) * dry + self._smooth_amount * low
+            audio = mixed.astype(np.float32)
+        return self._limiter.process(audio)

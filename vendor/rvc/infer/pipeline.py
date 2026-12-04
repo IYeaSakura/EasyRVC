@@ -34,6 +34,55 @@ bh, ah = signal.butter(
 )
 
 
+def _load_fcpe(device):
+    """Load the FCPE pitch backend if the optional dependency is present.
+
+    FCPE (a CREPE derivative) is roughly five times faster than RMVPE with a
+    comparable accuracy, which matters for the streaming path. It is optional
+    because it needs both the ``torchfcpe`` package and its weights.
+    """
+    try:
+        from torchfcpe import spawn_model, spawn_bundled_infer_model
+    except Exception as error:  # pragma: no cover - optional dependency
+        raise RuntimeError(
+            "FCPE 后端需要安装 torchfcpe 并提供 fcpe 权重，当前不可用"
+        ) from error
+    import os
+
+    root = os.environ.get("EASYRVC_PREDICTORS", "")
+    candidate = os.path.join(root, "fcpe.bin") if root else ""
+    if candidate and os.path.isfile(candidate):
+        try:
+            return spawn_model(candidate, device=device)
+        except Exception:
+            pass
+    return spawn_bundled_infer_model(device=device)
+
+
+def _quiet_frames(audio, window: int, frames: int):
+    """Boolean mask of the frames that are (almost) silent.
+
+    The mask is compared against the 95th percentile of the segment, so it
+    adapts to the loudness of the speaker instead of using a fixed threshold.
+    """
+    signal = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if signal.size == 0 or frames <= 0 or window <= 0:
+        return None
+    count = min(int(frames), signal.size // window)
+    if count <= 0:
+        return None
+    trimmed = signal[: count * window].reshape(count, window)
+    energy = np.sqrt((trimmed.astype(np.float64) ** 2).mean(axis=1) + 1e-12)
+    reference = float(np.percentile(energy, 95))
+    reference = max(reference, float(energy.max()) * 0.25, 1e-9)
+    mask = energy / reference < 0.08
+    if mask.size < frames:
+        padded = np.zeros(frames, dtype=bool)
+        padded[: mask.size] = mask
+        mask = padded
+    return mask
+
+
 def _clip_f0_range(f0, f0_min: int, f0_max: int):
     """Mark implausible F0 frames as unvoiced (0 Hz).
 
@@ -313,6 +362,17 @@ class Pipeline:
                     f0_max=high,
                 )
             f0 = self.f0_models["yin"].get_f0(x, p_len=p_len)
+        elif f0_method == "fcpe":
+            if "fcpe" not in self.f0_models:
+                self.f0_models["fcpe"] = _load_fcpe(pitch_device)
+            f0 = self.f0_models["fcpe"].infer(
+                x, sr=self.sample_rate, decoder_mode="local_argmax", threshold=0.006
+            )
+            f0 = np.asarray(f0, dtype=np.float32).reshape(-1)
+            if p_len is not None and f0.size != p_len:
+                fixed = np.zeros(p_len, dtype=np.float32)
+                fixed[: min(p_len, f0.size)] = f0[: min(p_len, f0.size)]
+                f0 = fixed
         elif f0_method == "rmvpe":
             if "rmvpe" not in self.f0_models:
                 self.f0_models["rmvpe"] = RMVPE(
@@ -395,6 +455,7 @@ class Pipeline:
         index_rate,
         version,
         protect,
+        clear_protect: float = 0.0,
         index_smoothing: float = 0.0,
         frame_offset: int = None,
         embedding_cache: dict = None,
@@ -454,10 +515,21 @@ class Pipeline:
                 )
                 pitch, pitchf = pitch[:, :p_len], pitchf[:, :p_len].float()
                 # Pitch protection blending
-                if protect < 0.5:
+                if protect < 0.5 or clear_protect > protect:
                     pitchff = pitchf.clone()
                     pitchff[pitchf > 0] = 1
                     pitchff[pitchf < 1] = protect
+                    if clear_protect > protect:
+                        # Per-frame protection: breath and whisper frames are
+                        # almost silent, and converting them with the target
+                        # voice produces the "robot breathing" artefact, so
+                        # more of the original content is kept there.
+                        quiet = _quiet_frames(audio0, self.window, pitchff.shape[1])
+                        if quiet is not None and quiet.any():
+                            indices = torch.from_numpy(
+                                np.flatnonzero(quiet)
+                            ).long().to(pitchff.device)
+                            pitchff[0, indices] = float(clear_protect)
                     feats = feats * pitchff.unsqueeze(-1) + feats0 * (
                         1 - pitchff.unsqueeze(-1)
                     )
@@ -550,6 +622,7 @@ class Pipeline:
         index_smoothing=0.0,
         frame_offset=None,
         embedding_cache=None,
+        clear_protect=0.0,
     ):
         """
         The main pipeline function for performing voice conversion.
@@ -688,6 +761,7 @@ class Pipeline:
                         index_rate,
                         version,
                         protect,
+                        clear_protect=clear_protect,
                         index_smoothing=index_smoothing,
                         frame_offset=(
                             None
@@ -711,6 +785,7 @@ class Pipeline:
                         index_rate,
                         version,
                         protect,
+                        clear_protect=clear_protect,
                         index_smoothing=index_smoothing,
                         frame_offset=(
                             None
@@ -736,6 +811,7 @@ class Pipeline:
                     index_rate,
                     version,
                     protect,
+                    clear_protect=clear_protect,
                     index_smoothing=index_smoothing,
                     frame_offset=(
                         None
@@ -759,6 +835,7 @@ class Pipeline:
                     index_rate,
                     version,
                     protect,
+                    clear_protect=clear_protect,
                     index_smoothing=index_smoothing,
                     frame_offset=(
                         None

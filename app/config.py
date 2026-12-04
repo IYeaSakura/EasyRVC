@@ -234,6 +234,7 @@ def base_asset_status() -> dict[str, Any]:
     contentvec = BASE_ASSETS / "contentvec" / "pytorch_model.bin"
     contentvec_cfg = BASE_ASSETS / "contentvec" / "config.json"
     rmvpe = BASE_ASSETS / "predictors" / "rmvpe.pt"
+    fcpe = BASE_ASSETS / "predictors" / "fcpe.bin"
     return {
         "contentvec": {
             "ready": contentvec.is_file() and contentvec.stat().st_size > 100_000_000,
@@ -245,6 +246,11 @@ def base_asset_status() -> dict[str, Any]:
             "ready": rmvpe.is_file() and rmvpe.stat().st_size > 50_000_000,
             "path": str(rmvpe),
             "size_bytes": rmvpe.stat().st_size if rmvpe.is_file() else 0,
+        },
+        "fcpe": {
+            "ready": fcpe.is_file(),
+            "path": str(fcpe),
+            "size_bytes": fcpe.stat().st_size if fcpe.is_file() else 0,
         },
     }
 

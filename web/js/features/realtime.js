@@ -127,6 +127,12 @@ function collectPayload() {
     target_dbfs: number("#rtTargetDb", -20),
     pad_s: number("#rtPad", 80) / 1000,
     octave_protect: $("#rtOctave")?.value !== "0",
+    clear_protect: number("#rtClearProtect", 0),
+    gate_margin_db: number("#rtGateMargin", 12),
+    gate_adaptive: $("#rtGateAdaptive")?.value !== "0",
+    post_chain: $("#rtPostChain")?.value !== "0",
+    post_compressor: $("#rtPostComp")?.value !== "0",
+    post_de_ess: $("#rtPostDeEss")?.value !== "0",
   };
 }
 
@@ -207,6 +213,13 @@ function renderRealtime(status) {
       status.f0_min ? `${status.f0_min}–${status.f0_max} Hz${status.octave_protect ? " · 倍频保护" : ""}` : "—",
     ],
     ["输入增益", `${Number(status.input_gain ?? 1).toFixed(2)}×`],
+    [
+      "噪声门",
+      status.gate_threshold_db
+        ? `${status.gate_threshold_db} dB（底噪 ${status.noise_floor_db} dB）`
+        : "—",
+    ],
+    ["接缝相关度", status.sola_score ? `${status.sola_score}` : "—"],
     ["已处理", `${status.chunks ?? 0} 块`],
     ["欠载", status.underruns ?? 0],
     ["溢出丢块", status.overruns ?? 0],

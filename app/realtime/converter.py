@@ -7,11 +7,24 @@ asks it for "convert this window".
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from .config import RealtimeConfig, RealtimeError
+
+
+def fcpe_available() -> bool:
+    """Whether the optional FCPE pitch backend can be used."""
+    try:
+        import torchfcpe  # type: ignore  # noqa: F401
+    except Exception:
+        return False
+    root = os.environ.get("EASYRVC_PREDICTORS", "")
+    weight = Path(root) / "fcpe.bin" if root else None
+    return bool(weight is None or weight.is_file())
 
 
 class SpeakerIndex:
@@ -67,6 +80,10 @@ class ChunkConverter:
         self._f0_method = config.f0_method
         if self._f0_method == "rmvpe" and not loaded.extra.get("rmvpe", True):
             self._f0_method = "yin"
+        if self._f0_method == "fcpe" and not fcpe_available():
+            raise RealtimeError(
+                "FCPE 后端不可用：需要安装 torchfcpe 并提供 fcpe 权重（assets/base/predictors/fcpe.bin）"
+            )
         # Retrieved timbre per absolute feature frame; reused across blocks so
         # the FAISS neighbours cannot jump between blocks.
         self._embedding_cache: dict[int, np.ndarray] = {}
@@ -152,6 +169,7 @@ class ChunkConverter:
                 index_smoothing=float(self.config.index_smoothing),
                 frame_offset=frame_offset,
                 embedding_cache=self._embedding_cache,
+                clear_protect=float(self.config.clear_protect),
             )
         except Exception as exc:
             raise RealtimeError(f"实时推理失败：{exc}") from exc

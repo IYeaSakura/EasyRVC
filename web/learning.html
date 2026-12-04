@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>算法说明 · EasyRVC</title>
 <meta name="description" content="EasyRVC 各功能的算法设计、参数含义与公开 SOTA 对比。" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 <style>
 :root {
   --bg: #f4f0e7;
@@ -138,6 +140,34 @@ td.num, th.num { font-family: var(--mono); font-size: 12px; }
   border: 1px solid var(--line-soft); border-radius: 8px;
   padding: 12px 14px; margin: 14px 0; overflow-x: auto;
 }
+.formula-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px; margin: 14px 0; align-items: start;
+}
+.formula-row > div {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px;
+}
+.formula-row h5 {
+  margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted);
+  letter-spacing: .04em; text-transform: uppercase;
+}
+.tex { font-size: 14px; color: var(--text); overflow-x: auto; }
+.tex-fallback {
+  font-family: var(--mono); font-size: 12.5px; color: var(--muted);
+  white-space: pre-wrap; word-break: break-word;
+}
+pre.code {
+  background: var(--code-bg); border: 1px solid var(--line-soft); border-radius: 10px;
+  padding: 14px 16px; overflow-x: auto; font-family: var(--mono);
+  font-size: 12.5px; line-height: 1.7; margin: 14px 0; color: var(--text);
+}
+pre.code .kw { color: var(--accent); font-weight: 600; }
+pre.code .cm { color: var(--faint); font-style: italic; }
+pre.code .fn { color: var(--teal); }
+pre.code b { color: var(--accent); font-weight: 600; }
+.katex { font-size: 1.02em; }
+.katex-display { margin: 0.6em 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .card h4 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; }
@@ -157,7 +187,7 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
 .d-arrow { stroke: var(--muted); stroke-width: 1.2; fill: none; }
 .d-emph { fill: none; stroke: var(--accent); stroke-width: 1.4; }
 @media (max-width: 760px) {
-  .grid2 { grid-template-columns: 1fr; }
+  .grid2, .formula-row { grid-template-columns: 1fr; }
   body { font-size: 14.5px; }
   .wrap { padding: 0 16px 80px; }
 }
@@ -277,6 +307,63 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
       <li><strong>声码器</strong>：NSF-HiFiGAN 用 f0 生成谐波激励，再上采样成波形；<code>protect</code> 决定清音/气声段保留多少源 f0，防止耳语被过度“换声”。</li>
     </ol>
 
+    <h3>特征层的三次量化</h3>
+    <div class="formula-row">
+      <div>
+        <h5>F0 → mel 桶</h5>
+        <div class="tex" data-tex="c=\mathrm{clip}\Big(\Big\lfloor\frac{1127\ln\!\big(1+\frac{f_0}{700}\big)-m_{\min}}{m_{\max}-m_{\min}}\cdot254\Big\rfloor+1,\;1,255\Big)" data-display="block"></div>
+      </div>
+      <div>
+        <h5>内容/音色的保护混合</h5>
+        <div class="tex" data-tex="\mathbf{z}=w\cdot\mathbf{z}_{\text{retrieved}}+(1-w)\cdot\mathbf{z}_{\text{content}},\quad w=1\ \text{(有声)}\;\lor\;w=\text{protect}\ \text{(清音)}" data-display="block"></div>
+      </div>
+    </div>
+    <p>第一条把连续的基频压成 256 个离散桶：分辨率有限，但换来一个 256 行的嵌入表，推理时只查表、不回归。第二条是 <code>protect</code> 的本质——清音帧里 <code>f0</code> 为 0，于是按帧把“检索到的音色特征”淡回“原始内容特征”，避免耳语被完全换成目标音色。第二批把这条规则改成<strong>按帧能量</strong>再提升一档（呼吸帧按更保守的比例保留原声）。</p>
+
+    <h3>为什么流式下特征一定会“接缝”</h3>
+    <figure>
+      <svg viewBox="0 0 760 190" role="img" aria-label="HuBERT 全局注意力与窗口边界">
+        <defs>
+          <marker id="a6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <text class="d-label" x="14" y="24">第 N 块的输入窗口</text>
+        <rect class="d-node" x="14" y="34" width="300" height="34" rx="6"/>
+        <text class="d-sub" x="164" y="55" text-anchor="middle">左上下文 1000 ms</text>
+        <rect class="d-emph" x="314" y="34" width="130" height="34" rx="6"/>
+        <text class="d-title" x="379" y="55" text-anchor="middle">输出 320 ms</text>
+        <rect class="d-node" x="444" y="34" width="90" height="34" rx="6"/>
+        <text class="d-sub" x="489" y="55" text-anchor="middle">前视 160</text>
+
+        <text class="d-label" x="14" y="104">注意力范围</text>
+        <path class="d-arrow" d="M14 116 H534" marker-end="url(#a6)" stroke="var(--teal)" stroke-width="1.4"/>
+        <path class="d-arrow" d="M14 116 V140" marker-end="url(#a6)" stroke="var(--teal)" stroke-width="1.4"/>
+        <path class="d-arrow" d="M534 116 V140" marker-end="url(#a6)" stroke="var(--teal)" stroke-width="1.4"/>
+        <text class="d-sub" x="274" y="156" text-anchor="middle">全局自注意力：窗口内每一帧都“看”全部输入</text>
+
+        <text class="d-label" x="570" y="104">后果</text>
+        <text class="d-sub" x="570" y="124">窗口边界帧缺少上下文</text>
+        <text class="d-sub" x="570" y="142">→ 特征与整段推理不同</text>
+        <text class="d-sub" x="570" y="160">→ 相邻块重叠区不一致</text>
+      </svg>
+      <figcaption>卷积特征提取器的感受野只有约 10 ms，真正的边界效应来自 transformer 的双向注意力：它让“窗口”这件事本身变得可疑。</figcaption>
+    </figure>
+    <p>于是流式实现只能在三个方向上妥协：<strong>加长上下文</strong>（边界影响相对变小，本项目默认 1 s）、<strong>在接缝处做相位对齐</strong>（SOLA）、以及<strong>把边界附近的输出淡出</strong>（交叉淡化）。想彻底消除，需要因果化或滑窗注意力的编码器，这会与 RVC 的预训练权重不再兼容，属于第三代方案。</p>
+
+    <h3>检索的时序平滑</h3>
+    <div class="formula-row">
+      <div>
+        <h5>单帧检索</h5>
+        <div class="tex" data-tex="\hat{\mathbf{e}}_t=\sum_{j=1}^{8}\frac{\frac{1}{d_{t,j}^{2}}}{\sum_{k}\frac{1}{d_{t,k}^{2}}}\,\mathbf{b}_{i_{t,j}}" data-display="block"></div>
+      </div>
+      <div>
+        <h5>跨块 EMA</h5>
+        <div class="tex" data-tex="\mathbf{e}_t=\alpha\,\mathbf{e}_{t-1}+(1-\alpha)\,\hat{\mathbf{e}}_t,\quad \alpha=\text{index\_smoothing}" data-display="block"></div>
+      </div>
+    </div>
+    <p>检索是按<strong>绝对特征帧</strong>做的，因此同一帧会在相邻两块里各被检索一次。直接使用会让音色在块之间跳；用 EMA 平滑后，块与块之间的音色是连续的。<code>index_smoothing = 0</code> 表示完全不平滑（离线行为）。</p>
+
     <h3>与公开 SOTA 的取舍</h3>
     <table>
       <thead><tr><th>方案</th><th class="num">延迟</th><th class="num">SECS↑</th><th class="num">CER↓</th><th>是否需要训练</th><th>本项目</th></tr></thead>
@@ -351,8 +438,135 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     </table>
     <p>此外，F0 估计本身也会出错：RMVPE 在块边缘偶尔会锁到二次谐波（听起来像金属音），或者把低频隆隆声当成基频。对应处理是 <strong>F0 范围自适应</strong>（55–1100 Hz，超出即判为清音）与 <strong>倍频保护</strong>（中值滤波 + 倍频下行修正）。</p>
 
+    <h3>SOLA 接缝：把两块音频对齐后再叠加</h3>
+    <div class="formula-row">
+      <div>
+        <h5>归一化互相关</h5>
+        <div class="tex" data-tex="r(\tau)=\frac{\langle x[\tau:/tau+L],/,y/rangle}{/|x[/tau:/tau+L]/|_2/,/|y/|_2},/quad \tau\in[0,T]" data-display="block"></div>
+        <p style="font-size:12.5px;color:var(--muted);margin:8px 0 0">在候选偏移 <code>τ</code> 上取相关峰；<code>L</code> 是淡化区长度，<code>T</code> 是搜索范围。</p>
+      </div>
+      <div>
+        <h5>带偏移惩罚的选点</h5>
+        <div class="tex" data-tex="\tau^{*}=\arg\max_{\tau}\Big[r(\tau)-\lambda\cdot\frac{\tau}{T}\Big]" data-display="block"></div>
+        <p style="font-size:12.5px;color:var(--muted);margin:8px 0 0"><code>λ</code>（默认 0.02）让同等相关的候选偏向更小的偏移，消除逐块随机抖动。</p>
+      </div>
+    </div>
+
+    <figure>
+      <svg viewBox="0 0 760 200" role="img" aria-label="SOLA 互相关与偏移惩罚">
+        <defs>
+          <marker id="a5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M2 1L8 5L2 9" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linecap="round"/>
+          </marker>
+        </defs>
+        <text class="d-label" x="14" y="24">候选偏移 τ（0 – 20 ms）</text>
+        <line class="d-arrow" x1="60" y1="150" x2="420" y2="150"/>
+        <line class="d-arrow" x1="60" y1="150" x2="60" y2="44"/>
+        <path class="d-arrow" d="M70 140 C120 60 160 52 205 56 C250 60 280 96 410 132" fill="none" stroke="var(--teal)" stroke-width="1.6"/>
+        <path class="d-arrow" d="M70 148 C160 142 260 134 410 124" fill="none" stroke="var(--accent)" stroke-width="1.2" stroke-dasharray="4 3"/>
+        <text class="d-sub" x="240" y="176" text-anchor="middle">归一化互相关 r(τ)</text>
+        <text class="d-sub" x="300" y="116" text-anchor="middle">惩罚项 λ·τ/T</text>
+        <circle cx="176" cy="56" r="4.5" fill="var(--accent)"/>
+        <path class="d-arrow" d="M176 56 V150" stroke="var(--accent)" stroke-width="1" stroke-dasharray="3 3" fill="none"/>
+        <text class="d-title" x="176" y="44" text-anchor="middle">τ*</text>
+        <text class="d-label" x="196" y="40">选中偏移</text>
+
+        <rect class="d-node" x="460" y="44" width="120" height="46" rx="6"/>
+        <text class="d-title" x="520" y="63" text-anchor="middle">上一块尾部</text>
+        <text class="d-sub" x="520" y="79" text-anchor="middle">carry</text>
+        <rect class="d-emph" x="600" y="44" width="130" height="46" rx="6"/>
+        <text class="d-title" x="665" y="63" text-anchor="middle">本块头部</text>
+        <text class="d-sub" x="665" y="79" text-anchor="middle">head</text>
+        <path class="d-arrow" d="M580 67 H596" marker-end="url(#a5)"/>
+        <text class="d-label" x="460" y="120">等功率交叉淡化：</text>
+        <text class="d-sub" x="460" y="140">g_in(t) = sin²(πt/2)</text>
+        <text class="d-sub" x="460" y="158">g_out(t) = cos²(πt/2)</text>
+        <text class="d-sub" x="460" y="176">两者平方和恒为 1 → 无梳状滤波</text>
+      </svg>
+      <figcaption>先在候选偏移上找相关峰，再按偏移惩罚选点，最后用满足 g_in² + g_out² = 1 的等功率淡化把两块缝在一起。</figcaption>
+    </figure>
+
+    <h3>响度控制：跟随而不是逐块拉满</h3>
+    <div class="formula-row">
+      <div>
+        <h5>目标增益</h5>
+        <div class="tex" data-tex="g^{*}=\min\Big(\frac{10^{L_{\text{target}}/20}}{\text{RMS}(x)},\;\frac{0.98}{\max|x|}\Big)" data-display="block"></div>
+      </div>
+      <div>
+        <h5>跟随器</h5>
+        <div class="tex" data-tex="g[n]=g[n-1]+\alpha\big(g^{*}-g[n-1]\big),\quad \alpha=1-e^{-\frac{1}{\tau f_s}}" data-display="block"></div>
+      </div>
+    </div>
+    <p>attack 取 20 ms、release 取 300 ms：喊话时能跟上，句尾不会突然掉下去；因为增益是<strong>连续</strong>变化的，块边界不会出现台阶。逐块各自归一化（每块都拉满）则会每 320 ms 泵一次音量，这是流式变声最常见的“忽大忽小”来源。</p>
+
+    <h3>F0 后处理：三步</h3>
+    <ol>
+      <li><strong>范围裁剪</strong>：<code>f0 &lt; f0_min</code> 或 <code>f0 &gt; f0_max</code> 的帧直接判为清音（置 0）。RVC 把 f0 量化进 256 个 mel 桶，超范围的隆隆声与气流声本来就会落进合法桶里，变成金属味。</li>
+      <li><strong>中值滤波</strong>：只在有声帧邻域内取中值（半径 2 帧 = ±40 ms），孤立尖刺被抹平。</li>
+      <li><strong>倍频修正</strong>：当某帧恰好是邻域中位数的 1.8–2.2 倍、且前一帧稳定在中位数附近时，判定为二次谐波误判并折回。</li>
+    </ol>
+
+    <h3>实时主循环（伪代码）</h3>
+    <pre class="code"><span class="cm"># 采集线程：只做搬运，不做推理</span>
+<span class="kw">on_audio</span>(indata):
+    mono = <span class="fn">dc_block</span>(indata)          <span class="cm"># 一阶高通</span>
+    mono = <span class="fn">highpass_stateful</span>(mono)   <span class="cm"># 48 Hz，状态跨块保留</span>
+    mono = <span class="fn">loudness_follow</span>(mono)     <span class="cm"># attack 20 / release 300 ms</span>
+    history.<span class="fn">write</span>(mono)
+    ready.<span class="fn">set</span>()
+
+<span class="cm"># 推理线程：一块一块推进</span>
+<span class="kw">worker</span>():
+    pos = chunk
+    <span class="kw">while</span> not stop:
+        <span class="kw">if</span> history.written &lt; pos + lookahead: <span class="fn">wait</span>(ready); <span class="kw">continue</span>
+        window = history.<span class="fn">read</span>(pos + lookahead, ctx + chunk + lookahead)
+        <span class="kw">if</span> not <span class="fn">gate</span>(window):              <span class="cm"># 自适应噪声门</span>
+            out = <span class="fn">silence</span>(chunk); joiner.<span class="fn">reset</span>()
+        <span class="kw">else</span>:
+            feat = <span class="fn">hubert</span>(<span class="fn">resample_16k</span>(window))     <span class="cm"># 内容特征</span>
+            f0   = <span class="fn">rmvpe_or_fcpe</span>(...)                 <span class="cm"># 基频</span>
+            f0   = <span class="fn">clip</span>(f0, f0_min, f0_max) → <span class="fn">median</span> → <span class="fn">fix_octave</span>(f0)
+            emb  = <span class="fn">faiss_search</span>(feat)                  <span class="cm"># 音色检索</span>
+            emb  = <span class="fn">ema</span>(emb, α = index_smoothing)        <span class="cm"># 跨块时序平滑</span>
+            out  = <span class="fn">generator</span>(feat, emb, f0, protect)
+        out = <span class="fn">sola_join</span>(out, chunk)                   <span class="cm"># 相位对齐 + 等功率淡化</span>
+        out = <span class="fn">post_chain</span>(out)                          <span class="cm"># 高通 / 压缩 / 去齿 / 限幅</span>
+        queue.<span class="fn">push</span>(out)                                <span class="cm"># 有界队列，满了丢最旧</span>
+        pos += chunk</pre>
+
     <div class="callout">
-      <strong>还没做的两项：</strong>HuBERT 内容特征跨块缓存（把特征按 hop 对齐缓存，只对新增部分前向）能真正消除 ③ 并省掉大量 CPU，但需要额外的感受野余量；FCPE 作为更准更快的 F0 后端需要额外权重与依赖。两者都在第二批。
+      <strong>为什么这样切分：</strong>采集线程永远不做推理（否则音频回调会被 GPU 抢占而爆音），推理线程永远只处理整块（保证时间轴每块净推进固定的 chunk，延迟不随时间累积）。二者之间用环形缓冲 + 有界队列解耦：队列满了丢最旧的块，代价是丢掉一小段历史，而不是让延迟无限增长。
+    </div>    <h3>第二批：输出侧与诊断</h3>
+    <table>
+      <thead><tr><th>优化项</th><th>做法</th><th>解决的现象</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td>输出后处理链</td><td>70 Hz 高通 → 软压缩（attack 5 ms / release 120 ms，2.5:1）→ 高频柔化（与 7 kHz 低通按 35% 混合）→ tanh 限幅</td><td>齿音刺耳、爆破音削顶、低频隆隆</td><td><span class="tag now">已上线</span></td></tr>
+        <tr><td>帧级清音保护</td><td>按帧能量找出呼吸/气声帧，把这些帧的 <code>protect</code> 抬到指定值，保留更多原始内容</td><td>“机器人呼吸”、辅音被吞</td><td><span class="tag now">已上线</span></td></tr>
+        <tr><td>自适应噪声门</td><td>噪声底跟踪（快降慢升）+ 相对门限（噪声底 + 裕度），保留绝对下限</td><td>嘈杂环境里底噪被唱成“歌声”</td><td><span class="tag now">已上线</span></td></tr>
+        <tr><td>FCPE 后端</td><td>按需加载 <code>torchfcpe</code> 与权重，作为 F0 后端切换；依赖缺失时明确报错而非静默降级</td><td>F0 抖动导致的金属音、算力占用</td><td><span class="tag plan">需装依赖+权重</span></td></tr>
+        <tr><td>接缝质量诊断</td><td>把 SOLA 的归一化互相关峰值与噪声底实时输出到状态面板</td><td>让“接缝好不好”可量化</td><td><span class="tag now">已上线</span></td></tr>
+      </tbody>
+    </table>
+
+    <h3>第三批：路线图</h3>
+    <div class="grid2">
+      <div class="card">
+        <h4>流式化的内容编码</h4>
+        <p>HuBERT 的 transformer 是<strong>双向全局注意力</strong>：窗口内任意一帧都依赖全部输入帧，因此重叠区的特征天然不完全一致。彻底解决需要因果化或滑窗注意力的编码器（代价是与 RVC 预训练权重不再匹配），或把上下文加长到 2–3 s 换取边界的相对影响变小。</p>
+      </div>
+      <div class="card">
+        <h4>零样本引擎</h4>
+        <p>Seed-VC 的实时版无需训练，给一段参考音频即可转换，官方 SECS/CER 均优于 RVCv2。项目已把推理入口抽象成 <code>ChunkConverter</code>，接入新引擎不会影响既有链路。</p>
+      </div>
+      <div class="card">
+        <h4>先分离再变声</h4>
+        <p>BS-RoFormer 的人声 SDR 比 HT-Demucs 高约 3.5 dB。实时场景无法整首分离，但可以对<strong>麦克风输入</strong>做轻量分离，把伴奏从变声输入里剥掉，代价是额外延迟与算力。</p>
+      </div>
+      <div class="card">
+        <h4>音色训练闭环</h4>
+        <p>训练页计划中的质量门禁（SECS / CER / F0CORR）同样可以用于实时链路：新模型上线前先跑客观指标，避免把一个坏音色推到耳返上。</p>
+      </div>
     </div>
 
     <table>
@@ -407,6 +621,31 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
       </svg>
       <figcaption>Demucs 在波形域做编码–解码；RoFormer 在频域按频带切分后做自注意力，两者都输出人声与伴奏，再与干声相加合并。</figcaption>
     </figure>
+
+    <h3>分离的数学形式</h3>
+    <div class="formula-row">
+      <div>
+        <h5>STFT / 掩码</h5>
+        <div class="tex" data-tex="X=\mathcal{F}\{x\},\quad \hat{v}=\mathcal{F}^{-1}\big(M_v\odot X\big)" data-display="block"></div>
+      </div>
+      <div>
+        <h5>重叠相加</h5>
+        <div class="tex" data-tex="\hat{x}=\sum_k w_k\,\big(\hat{v}_k+\hat{a}_k\big)" data-display="block"></div>
+      </div>
+    </div>
+    <p>两种主流路线都归结为「先变换、再估计掩码、最后逆变换」：Demucs 在波形域用 U-Net 直接回归两条波形，RoFormer 在频域按频带切分后做自注意力，再各自预测人声与伴奏掩码。评价指标 SDR 定义为</p>
+    <div class="tex" data-tex="\mathrm{SDR}=10\log_{10}\frac{\|s\|^{2}}{\|e-\hat{s}\|^{2}},\quad e=s-\hat{s}" data-display="block"></div>
+    <p>即“信号能量”与“残差能量”之比：残差越小，SDR 越高。跨论文比较 SDR 时必须核对数据集与切分口径，否则数字没有可比性。</p>
+
+    <pre class="code"><span class="cm"># 分离后处理的最小闭环</span>
+<span class="kw">def</span> <span class="fn">separate</span>(mix, model):
+    vocals, acc = <span class="fn">run_model</span>(mix)              <span class="cm"># 两条波形 / 两条掩码</span>
+    out = <span class="fn">add</span>(vocals, acc)                   <span class="cm"># 相加还原混音</span>
+    <span class="kw">return</span> vocals, out                        <span class="cm"># 人声 / 完整伴奏</span>
+
+<span class="cm"># RVC 侧的取用方式</span>
+vocals_16k = <span class="fn">resample</span>(vocals, 44100 → 16000)   <span class="cm"># ContentVec 与 F0 都在 16 kHz 工作</span>
+converted   = <span class="fn">rvc</span>(vocals_16k, model)          <span class="cm"># 只对干声换音色</span></pre>
 
     <table>
       <thead><tr><th>模型</th><th class="num">人声 SDR（MUSDB）</th><th class="num">人声 SDR（Multisong）</th><th>特点</th></tr></thead>
@@ -488,6 +727,35 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
       <figcaption>训练与推理共用同一套特征定义，导出后无需改代码即可被转换、实时、TTS 三条链路加载。</figcaption>
     </figure>
 
+    <h3>训练目标</h3>
+    <div class="formula-row">
+      <div>
+        <h5>生成器总损失</h5>
+        <div class="tex" data-tex="\mathcal{L}_{\text{gen}}=\mathcal{L}_{\text{adv}}+\lambda_{\text{fm}}\mathcal{L}_{\text{fm}}+\lambda_{\text{kl}}\mathcal{L}_{\text{kl}}" data-display="block"></div>
+      </div>
+      <div>
+        <h5>特征匹配</h5>
+        <div class="tex" data-tex="\mathcal{L}_{\text{fm}}=\sum_{l}\lVert \phi_l(\hat{y})-\phi_l(y)\rVert_1" data-display="block"></div>
+      </div>
+    </div>
+    <p>对抗项用多周期判别器（MPD）加多尺度判别器（MSD）逼迫真实感，特征匹配项把中间层特征拉回真实语音，KL 项约束 <code>z</code> 落在先验分布内。RVC 的解码器是 NSF-HiFiGAN：用 <code>f0</code> 生成谐波激励，再由神经网络补全噪声与细节。</p>
+
+    <pre class="code"><span class="cm"># 每个训练步（简化）</span>
+<span class="kw">for</span> batch <span class="kw">in</span> loader:
+    y     = batch.waveform                 <span class="cm"># 真实 16 kHz 音频</span>
+    z     = encoder(y)                     <span class="cm"># ContentVec 内容特征</span>
+    f0    = <span class="fn">rmvpe</span>(y)                          <span class="cm"># 基频</span>
+    y_hat = generator(z, f0, sid)          <span class="cm"># NSF-HiFiGAN 重建</span>
+
+    <span class="cm"># 判别器：真 / 假</span>
+    loss_d = <span class="fn">mpd_loss</span>(y_hat, y) + <span class="fn">msd_loss</span>(y_hat, y)
+    <span class="fn">step</span>(D, loss_d)
+
+    <span class="cm"># 生成器：对抗 + 特征匹配 + 周期一致性</span>
+    loss_g = <span class="fn">mpd_adv</span>(y_hat) + <span class="fn">msd_adv</span>(y_hat) \
+           + λ_fm * <span class="fn">fm_loss</span>(y_hat, y) + λ_pc * <span class="fn">pc_loss</span>(y_hat, y)
+    <span class="fn">step</span>(G, loss_g)</pre>
+
     <div class="grid2">
       <div class="card">
         <h4>接口抽象</h4>
@@ -535,6 +803,35 @@ footer { border-top: 1px solid var(--line); padding: 20px 0; color: var(--faint)
     root.dataset.theme = next;
     try { localStorage.setItem("easyrvc.theme", next); } catch (e) { /* ignore */ }
   });
+})();
+
+(function () {
+  function renderMath() {
+    var nodes = Array.prototype.slice.call(document.querySelectorAll("[data-tex]"));
+    if (!window.katex) {
+      nodes.forEach(function (node) {
+        node.classList.add("tex-fallback");
+        node.textContent = node.dataset.tex;
+      });
+      return;
+    }
+    nodes.forEach(function (node) {
+      try {
+        window.katex.render(node.dataset.tex, node, {
+          displayMode: node.dataset.display === "block",
+          throwOnError: false,
+        });
+      } catch (error) {
+        node.classList.add("tex-fallback");
+        node.textContent = node.dataset.tex;
+      }
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", renderMath);
+  } else {
+    renderMath();
+  }
 })();
 
 (function () {

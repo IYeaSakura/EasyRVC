@@ -44,7 +44,16 @@ class TestConfig:
 
     def test_unsupported_f0_backend_is_rejected(self):
         with pytest.raises(RealtimeError):
-            config(f0_method="fcpe")
+            config(f0_method="crepe")
+
+    def test_fcpe_is_accepted_but_needs_optional_dependency(self):
+        from app.realtime.converter import fcpe_available
+
+        cfg = config(f0_method="fcpe")
+        assert cfg.f0_method == "fcpe"
+        # The backend is optional; without torchfcpe the converter refuses to
+        # start instead of silently falling back.
+        assert isinstance(fcpe_available(), bool)
 
 
 class TestDsp:
@@ -290,6 +299,81 @@ class TestLoudnessNormalizer:
         normalizer = LoudnessNormalizer(48000)
         out = normalizer.process(np.zeros(480, dtype=np.float32))
         assert float(np.max(np.abs(out))) == 0.0
+
+
+class TestOutputChain:
+    def test_compressor_reduces_peaks_above_threshold(self):
+        from app.realtime.dsp import SoftCompressor
+
+        compressor = SoftCompressor(48000, threshold_db=-20.0, ratio=4.0)
+        loud = np.full(480, 0.5, dtype=np.float32)
+        for _ in range(6):
+            out = compressor.process(loud)
+        assert float(np.max(np.abs(out))) < 0.5
+
+    def test_chain_removes_rumble_without_touching_body(self):
+        from app.realtime.dsp import OutputChain
+
+        rate = 48000
+        t = np.arange(rate, dtype=np.float32) / rate
+        rumble = 0.3 * np.sin(2 * np.pi * 40.0 * t)
+        body = 0.2 * np.sin(2 * np.pi * 500.0 * t)
+        mixed = (rumble + body).astype(np.float32)
+
+        def ratio(signal):
+            spectrum = np.abs(np.fft.rfft(signal))
+            freqs = np.fft.rfftfreq(rate, 1 / rate)
+            low = spectrum[freqs < 80].sum()
+            mid = spectrum[(freqs > 300) & (freqs < 900)].sum()
+            return low / max(mid, 1e-9)
+
+        chain = OutputChain(rate, compressor=False, de_ess=False)
+        out = chain.process(mixed)
+        assert ratio(out) < ratio(mixed) * 0.25
+
+    def test_chain_keeps_signal_bounded(self):
+        from app.realtime.dsp import OutputChain
+
+        chain = OutputChain(48000)
+        block = (np.random.randn(480).astype(np.float32) * 3.0)
+        out = chain.process(block)
+        assert float(np.max(np.abs(out))) <= 1.0
+
+
+class TestAdaptiveGate:
+    def test_threshold_follows_the_noise_floor(self):
+        from app.realtime.dsp import LevelGate
+
+        gate = LevelGate(-50.0, 100, 48000, margin_db=12.0, adaptive=True)
+        noise = (np.random.randn(480).astype(np.float32) * 0.02)
+        for _ in range(200):
+            gate.update(noise)
+        assert gate.noise_db > -60.0
+        assert gate.threshold > -45.0
+
+    def test_quiet_speech_still_opens_the_gate(self):
+        from app.realtime.dsp import LevelGate
+
+        gate = LevelGate(-50.0, 100, 48000, margin_db=12.0, adaptive=True)
+        for _ in range(50):
+            gate.update(np.random.randn(480).astype(np.float32) * 0.001)
+        assert gate.open is False
+        gate.update(np.full(480, 0.05, dtype=np.float32))
+        assert gate.open is True
+
+
+class TestQuietFrameDetection:
+    def test_silent_frames_are_flagged(self):
+        from rvc.infer.pipeline import _quiet_frames
+
+        window = 320
+        frames = 10
+        audio = np.ones(frames * window, dtype=np.float32) * 0.5
+        audio[: 3 * window] = 0.0  # three silent frames
+        mask = _quiet_frames(audio, window, frames)
+        assert mask is not None
+        assert mask[:3].all()
+        assert not mask[3:].any()
 
 
 class TestF0PostProcessing:

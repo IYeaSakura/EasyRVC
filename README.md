@@ -239,7 +239,12 @@ The default preset is tuned for stability: 320 ms chunks, 160 ms look-ahead, 48 
 cross-fade and a 0.02 offset penalty. The microphone chain uses a stateful high-pass
 instead of the offline zero-phase filter (no transient at block edges), plus
 broadcast-style loudness control, F0 range clamping with octave protection and
-time-smoothed FAISS retrieval.
+time-smoothed FAISS retrieval. The monitor path adds an optional chain
+(70 Hz high-pass, glue compressor, sibilance softening, tanh ceiling), the gate
+tracks the noise floor and opens relative to it, and per-frame protection keeps
+breath and whisper frames from being fully re-timbreed. FCPE is available as an
+optional pitch backend once `torchfcpe` and its weights are installed. The status
+panel reports the noise floor, the gate threshold and the SOLA seam correlation.
 A silence gate keeps room noise out of the model. The device picker collapses Windows
 API duplicates (WASAPI / MME / DirectSound / WDM-KS) into one physical device per name.
 The microphone and ear-back device do not need a shared sample rate: a single duplex

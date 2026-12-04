@@ -36,9 +36,10 @@ PRESETS: dict[str, dict[str, int]] = {
 }
 
 SAMPLE_RATES = (48000, 44100, 32000)
-# Only backends the shared pipeline can actually run today. FCPE is listed
-# as a future backend in Learning, but needs its own weights / dependency.
-F0_METHODS = ("rmvpe", "yin")
+# Backends the shared pipeline can run. FCPE is optional: it needs the
+# ``torchfcpe`` package plus its weights, and the converter falls back with a
+# clear message when they are missing.
+F0_METHODS = ("rmvpe", "yin", "fcpe")
 
 
 def _number(payload: dict[str, Any], key: str, default: float) -> float:
@@ -77,6 +78,13 @@ class RealtimeConfig:
     pad_s: float = 0.08
     gate_db: float = -50.0
     gate_hang_ms: int = 200
+    gate_adaptive: bool = True
+    gate_margin_db: float = 12.0
+    post_chain: bool = True
+    post_compressor: bool = True
+    post_de_ess: bool = True
+    post_highpass_hz: float = 70.0
+    clear_protect: float = 0.0
     monitor_gain: float = 1.0
     pitch: int = 0
     index_rate: float = 0.0
@@ -110,6 +118,12 @@ class RealtimeConfig:
             raise RealtimeError("填充边距必须在 0–0.5 秒之间")
         if self.f0_min < 20 or self.f0_max > 2000 or self.f0_min >= self.f0_max:
             raise RealtimeError("F0 范围不合法")
+        if not 0.0 <= self.gate_margin_db <= 40.0:
+            raise RealtimeError("噪声门裕度必须在 0–40 dB 之间")
+        if not 20.0 <= self.post_highpass_hz <= 300.0:
+            raise RealtimeError("后处理高通必须在 20–300 Hz 之间")
+        if not 0.0 <= self.clear_protect <= 0.9:
+            raise RealtimeError("清音保护必须在 0–0.9 之间")
         if not 0.0 <= self.index_smoothing <= 0.95:
             raise RealtimeError("索引平滑必须在 0–0.95 之间")
         if not -60.0 <= self.target_dbfs <= 0.0:
@@ -166,6 +180,13 @@ class RealtimeConfig:
             pad_s=_number(payload, "pad_s", 0.08),
             gate_db=_number(payload, "gate_db", -50.0),
             gate_hang_ms=_integer(payload, "gate_hang_ms", 200),
+            gate_adaptive=bool(payload.get("gate_adaptive", True)),
+            gate_margin_db=_number(payload, "gate_margin_db", 12.0),
+            post_chain=bool(payload.get("post_chain", True)),
+            post_compressor=bool(payload.get("post_compressor", True)),
+            post_de_ess=bool(payload.get("post_de_ess", True)),
+            post_highpass_hz=_number(payload, "post_highpass_hz", 70.0),
+            clear_protect=_number(payload, "clear_protect", 0.0),
             monitor_gain=_number(payload, "monitor_gain", 1.0),
             pitch=_integer(payload, "pitch", 0),
             index_rate=_number(payload, "index_rate", 0.0),

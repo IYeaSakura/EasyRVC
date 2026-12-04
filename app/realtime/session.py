@@ -16,9 +16,9 @@ from .dsp import (
     HistoryBuffer,
     LevelGate,
     LoudnessNormalizer,
+    OutputChain,
     Resampler,
     SampleQueue,
-    SoftLimiter,
     SolaJoiner,
     StatefulHighPass,
     WindowPlanner,
@@ -101,8 +101,23 @@ class RealtimeSession:
             self.config.sola_search_ms,
             self.config.sola_tilt,
         )
-        self.gate = LevelGate(self.config.gate_db, self.config.gate_hang_ms, self.sample_rate)
-        self.limiter = SoftLimiter()
+        self.gate = LevelGate(
+            self.config.gate_db,
+            self.config.gate_hang_ms,
+            self.sample_rate,
+            margin_db=self.config.gate_margin_db,
+            adaptive=self.config.gate_adaptive,
+        )
+        self.output_chain = (
+            OutputChain(
+                self.sample_rate,
+                highpass_hz=self.config.post_highpass_hz,
+                compressor=self.config.post_compressor,
+                de_ess=self.config.post_de_ess,
+            )
+            if self.config.post_chain
+            else None
+        )
         # The microphone signal is filtered here, in the capture domain, with
         # state that survives across blocks: the offline pipeline uses a
         # zero-phase filtfilt, which cannot be continued across blocks and
@@ -274,7 +289,8 @@ class RealtimeSession:
                 if self.gate.update(window):
                     segment = self._convert(window, position)
                     out = self.joiner.join(segment, chunk)
-                    out = self.limiter.process(out)
+                    if self.output_chain is not None:
+                        out = self.output_chain.process(out)
                 else:
                     self.joiner.reset()
                     out = np.zeros(chunk, dtype=np.float32)
@@ -344,6 +360,9 @@ class RealtimeSession:
             "lookahead_ms": self.config.lookahead_ms,
             "crossfade_ms": self.config.crossfade_ms,
             "sola_offset_ms": round(self.joiner.last_offset * 1000 / self.sample_rate, 1),
+            "sola_score": round(self.joiner.last_score, 3),
+            "noise_floor_db": self.gate.noise_db,
+            "gate_threshold_db": self.gate.threshold,
             "sample_rate": self.sample_rate,
             "input_rate": self.input_rate,
             "output_rate": self.output_rate,
