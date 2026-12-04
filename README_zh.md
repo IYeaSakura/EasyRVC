@@ -246,11 +246,15 @@ license=个人非商业
 
 专业模式可以选择分离器：`HT-Demucs`（默认，快）、`HT-Demucs FT`（Demucs 内置的 4 模型融合，
 **本项目内置的最优选项**）、`MDX Extra / MDX Extra (量化) / MDX`、`HT-Demucs 6 轨`、
-`BS-RoFormer` 与 `Mel-Band RoFormer`（时频双轴注意力，公开最强，需要权重），以及
+`BS-RoFormer`（时频双轴注意力，人声 SDR 12.98，已内置权重与配置，实测可用）、以及
 **`Ensemble`**——自动挑选可用成员并平均人声轨，不同架构的残差互不相关，因此能互相抵消。
 分离器之外还提供**残留伴奏抑制**（维纳掩码，合成实验误差 −58%）与**人声降噪**（过抑制谱减）。
-RoFormer 的模型代码按 `vendor/` 模式内置（MIT，见 `vendor/bs_roformer/README.md`），
-权重由 `scripts/download_models.py --separator` 下载。
+RoFormer 的模型代码按 `vendor/` 模式内置（MIT，见 `vendor/bs_roformer/README.md` 与
+`vendor/bs_roformer_legacy/README.md`），权重与其同名 yaml 配置由
+`scripts/download_models.py --separator-full` 下载；网络结构由 yaml 驱动，
+加载时会自动在「当前版 / 2024 版」两份实现中挑能严格匹配权重的那一份。
+`Mel-Band RoFormer` 的官方权重与现有公开实现均不匹配（其 linear attention
+结构变动频繁），因此标为不可用并说明原因，而不是在分离到一半时崩溃。
 
 ### 代码结构
 

@@ -102,11 +102,16 @@ BACKENDS: dict[str, dict[str, object]] = {
     },
     "mel_band_roformer": {
         "label": "Mel-Band RoFormer",
-        "sdr": 10.98,
+        "sdr": 11.44,
         "speed": "慢",
         "note": "频带切分 + 线性注意力，显存友好",
         "ensemble": False,
         "requires": "bs_roformer",
+        # The published checkpoint was trained with a revision of the
+        # linear-attention block that none of the vendored releases
+        # reproduces, so it is reported as unavailable instead of failing
+        # halfway through a song.
+        "incompatible": "权重与内置实现不兼容（需更新的 linear attention 版本）",
     },
     "ensemble": {
         "label": "Ensemble（多模型平均）",
@@ -169,6 +174,7 @@ def status() -> dict:
         name
         for name in ENSEMBLE_ORDER
         if name in BACKENDS
+        and not BACKENDS[name].get("incompatible")
         and (
             BACKENDS[name].get("requires") is None
             or (roformer_installed and _roformer_weight(name) is not None)
@@ -179,8 +185,14 @@ def status() -> dict:
         entry = dict(meta)
         requires = meta.get("requires")
         if requires == "bs_roformer":
-            entry["available"] = bool(roformer_installed and _roformer_weight(name))
-            if not roformer_installed:
+            entry["available"] = bool(
+                roformer_installed
+                and _roformer_weight(name)
+                and not meta.get("incompatible")
+            )
+            if meta.get("incompatible"):
+                entry["reason"] = str(meta["incompatible"])
+            elif not roformer_installed:
                 entry["reason"] = "缺少 einops / einx 等依赖"
             elif not entry["available"]:
                 raw = SEPARATOR_DIR / str(
@@ -468,49 +480,13 @@ ROFORMER_CONFIGS: dict[str, dict[str, object]] = {
         "module": "bs_roformer.bs_roformer",
         "class": "BSRoformer",
         "weight": "bs_roformer.ckpt",
-        "params": {
-            "dim": 64,
-            "depth": 12,
-            "stereo": True,
-            "num_stems": 1,
-            "time_transformer_depth": 3,
-            "freq_transformer_depth": 2,
-            "freqs_per_bands": (60, 30, 15),
-            "dim_head": 64,
-            "heads": 8,
-            "attn_dropout": 0.0,
-            "ff_dropout": 0.0,
-            "flash_attn": True,
-            "dim_freqs_in": 1025,
-            "stft_n_fft": 2048,
-            "stft_hop_length": 512,
-            "stft_win_length": 2048,
-        },
+        "yaml": "bs_roformer.yaml",
     },
     "mel_band_roformer": {
         "module": "bs_roformer.mel_band_roformer",
         "class": "MelBandRoformer",
         "weight": "mel_band_roformer.ckpt",
-        "params": {
-            "dim": 64,
-            "depth": 12,
-            "stereo": True,
-            "num_stems": 1,
-            "time_transformer_depth": 2,
-            "freq_transformer_depth": 2,
-            "linear_transformer_depth": 1,
-            "num_bands": 60,
-            "dim_head": 64,
-            "heads": 8,
-            "attn_dropout": 0.1,
-            "ff_dropout": 0.1,
-            "flash_attn": True,
-            "dim_freqs_in": 1025,
-            "sample_rate": 44100,
-            "stft_n_fft": 2048,
-            "stft_hop_length": 512,
-            "stft_win_length": 2048,
-        },
+        "yaml": "mel_band_roformer.yaml",
     },
 }
 
@@ -535,13 +511,15 @@ def _roformer_available() -> bool:
 
 
 def _roformer_weight(name: str) -> Path | None:
+    """Path of the checkpoint of a RoFormer backend, if it looks complete.
+
+    A truncated download still has a valid zip header, so the
+    end-of-central-directory record is checked as well.
+    """
     config = ROFORMER_CONFIGS.get(name)
     if not config:
         return None
     path = SEPARATOR_DIR / str(config["weight"])
-    # The Mel-Band checkpoint is a compact (quantised) file of ~600 kB, so the
-    # size check has to stay low. A truncated download still has a valid zip
-    # header, so the end-of-central-directory record is checked as well.
     if not path.is_file() or path.stat().st_size < 100_000:
         return None
     try:
@@ -550,14 +528,35 @@ def _roformer_weight(name: str) -> Path | None:
             tail = handle.read()
     except OSError:
         return None
-    if b"PK\x05\x06" not in tail:
+    return path if b"PK\x05\x06" in tail else None
+
+
+def _roformer_yaml(name: str) -> dict | None:
+    """The training configuration that belongs to the checkpoint.
+
+    The yaml carries the parameters that cannot be recovered from the
+    weights (STFT size, hop, number of stems, ...), so it is the only
+    reliable source for the exact architecture.
+    """
+    config = ROFORMER_CONFIGS.get(name)
+    if not config:
         return None
-    return path
+    path = SEPARATOR_DIR / str(config["yaml"])
+    if not path.is_file():
+        return None
+    try:
+        import yaml
+
+        with path.open("r", encoding="utf-8") as handle:
+            return yaml.load(handle, Loader=yaml.FullLoader)
+    except Exception:
+        return None
 
 
 def _load_roformer(name: str, device: str):
-    """Build a RoFormer model and load its checkpoint, if both are present."""
+    """Build a RoFormer model from its yaml and load the checkpoint."""
     import importlib
+    import inspect
 
     import torch
 
@@ -565,15 +564,48 @@ def _load_roformer(name: str, device: str):
     weight = _roformer_weight(name)
     if weight is None:
         raise SeparationError(
-            f"{name} 权重缺失，请把权重放到 {SEPARATOR_DIR} 后重试。"
+            f"{name} 权重缺失或不完整，请重新下载（scripts/download_models.py --separator-full）"
         )
-    module = importlib.import_module(str(config["module"]))
-    model = getattr(module, str(config["class"]))(**dict(config["params"]))
+    document = _roformer_yaml(name)
+    if not document:
+        raise SeparationError(
+            f"{name} 缺少配置文件 {config['yaml']}，无法确定网络结构。"
+        )
     checkpoint = torch.load(str(weight), map_location="cpu", weights_only=False)
     state = checkpoint.get("model", checkpoint) if isinstance(checkpoint, dict) else checkpoint
-    model.load_state_dict(state)
-    model = model.to(device).eval()
-    return model
+
+    # The library changed the attention block several times (branch / gated
+    # XSA / hyper connections), so a checkpoint only loads into the release
+    # it was trained with. Both the current release and the 2024 one are
+    # vendored; the one that matches strictly wins.
+    candidates = [
+        str(config["module"]),
+        str(config["module"]).replace("bs_roformer.", "bs_roformer_legacy."),
+    ]
+    last_error = ""
+    for module_name in candidates:
+        try:
+            module = importlib.import_module(module_name)
+            model_class = getattr(module, str(config["class"]))
+            accepted = set(inspect.signature(model_class.__init__).parameters) - {"self"}
+            params = {
+                k: v for k, v in dict(document.get("model", {})).items() if k in accepted
+            }
+            if "num_residual_streams" in accepted:
+                # The published checkpoints predate the multi-residual-stream
+                # refactor; a single stream reproduces the old topology.
+                params.setdefault("num_residual_streams", 1)
+            model = model_class(**params)
+            model.load_state_dict(state, strict=True)
+            model = model.to(device).eval()
+            return model, document
+        except Exception as exc:
+            last_error = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+            continue
+    raise SeparationError(
+        f"{name} 权重与内置实现均不匹配（{last_error}）。"
+        "该权重可能来自更新的实现版本，请更新 vendor/bs_roformer。"
+    )
 
 
 def _run_roformer(
@@ -585,22 +617,27 @@ def _run_roformer(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run a RoFormer separator over a stereo wav file.
 
-    The network predicts a complex mask per time-frequency bin. The signal is
-    cut into overlapping chunks (8 s with 1 s overlap), every chunk is
-    masked, and the pieces are summed back with a raised cosine so the seams
-    do not click.
+    The network predicts a mask per time-frequency bin. The signal is cut
+    into overlapping chunks, every chunk is masked, and the pieces are summed
+    back with a raised cosine so the seams do not click.
     """
     import torch
 
-    model = _load_roformer(name, device)
+    model, document = _load_roformer(name, device)
     audio, sample_rate = _read_stereo(source_wav)
     if sample_rate != 44100:
         raise SeparationError("RoFormer 后端要求 44.1 kHz 输入")
-    tensor = torch.from_numpy(audio).to(device)
+    settings = dict(document.get("model", {}))
+    n_fft = int(settings.get("stft_n_fft", 2048))
+    hop = int(settings.get("stft_hop_length", 441))
+    win = int(settings.get("stft_win_length", 2048))
+    chunk = int(document.get("audio", {}).get("chunk_size", 352800))
+    overlap = max(1, int(document.get("inference", {}).get("num_overlap", 4)))
+    step = max(1, chunk - chunk // overlap)
+
+    # _read_stereo returns (frames, channels); the model wants (channels, frames).
+    tensor = torch.from_numpy(np.ascontiguousarray(audio.T)).to(device)
     channels, total = tensor.shape
-    chunk = 352800  # 8 s
-    overlap = 44100  # 1 s
-    step = chunk - overlap
     window = torch.hann_window(chunk, device=device).clamp(min=1e-4)
     pieces: list[torch.Tensor] = []
     weights: list[torch.Tensor] = []
@@ -610,64 +647,83 @@ def _run_roformer(
             raise SeparationError("任务已取消")
         end = min(start + chunk, total)
         segment = tensor[:, start:end]
-        if segment.shape[-1] < 1024:
+        if segment.shape[-1] < n_fft:
             continue
+        if segment.shape[-1] < chunk:
+            # The network is trained on fixed-length chunks (dim_t in the
+            # configuration), so a short tail is zero padded.
+            segment = torch.nn.functional.pad(segment, (0, chunk - segment.shape[-1]))
         with torch.no_grad():
-            mask = model(segment.unsqueeze(0))
-        mask = mask[0]
-        if mask.dim() == 4:  # (stems, channels, freq, time)
-            mask = mask[0]
-        if mask.dim() == 3:  # (channels, freq, time)
-            mask = mask.permute(1, 2, 0)  # (freq, time, channels*2)
-        mask = mask.reshape(mask.shape[0], mask.shape[1], -1)
-        if mask.shape[-1] != channels * 2:
-            mask = mask[:, :, : channels * 2]
-        spectrum = torch.stft(
-            segment,
-            n_fft=2048,
-            hop_length=512,
-            win_length=2048,
-            return_complex=True,
-        )
-        mask_complex = torch.view_as_real(mask.permute(1, 2, 0)) if mask.dim() == 3 else None
-        if mask_complex is None:
-            mask_complex = torch.view_as_real(mask)
-        mask_complex = mask_complex.to(spectrum.dtype)
-        if mask_complex.shape[-1] == 1:
-            mask_complex = mask_complex.expand(-1, -1, channels * 2)
-        if mask_complex.shape[1] < spectrum.shape[-1]:
-            pad = spectrum.shape[-1] - mask_complex.shape[1]
-            mask_complex = torch.nn.functional.pad(mask_complex, (0, 0, 0, pad))
-        masked = spectrum * mask_complex.permute(1, 2, 0).reshape(
-            spectrum.shape[0], spectrum.shape[-1], channels
-        ).permute(2, 0, 1).reshape(channels, spectrum.shape[0], spectrum.shape[-1])
-        restored = torch.istft(
-            masked,
-            n_fft=2048,
-            hop_length=512,
-            win_length=2048,
-            length=segment.shape[-1],
-        )
-        taper = window[: restored.shape[-1]]
-        pieces.append(restored * taper)
+            raw = model(segment.unsqueeze(0))
+        raw = raw[0]
+        if raw.dim() == 3:
+            # (stems, channels, samples): the model already applied the mask
+            # and reconstructed the waveform, the first stem is the vocals.
+            stem = raw[0]
+        elif raw.dim() == 2:
+            # (channels, samples)
+            stem = raw
+        else:
+            # Newer implementations return the complex mask instead; apply it
+            # to the STFT of the chunk ourselves.
+            mask = raw
+            spectrum = torch.stft(
+                segment,
+                n_fft=n_fft,
+                hop_length=hop,
+                win_length=win,
+                return_complex=True,
+            )
+            while mask.dim() > 2 and mask.shape[0] == 1:
+                mask = mask[0]
+            if mask.dim() == 2:
+                mask = mask.unsqueeze(0)
+            if mask.shape[-1] != spectrum.shape[-1]:
+                pad = spectrum.shape[-1] - mask.shape[-1]
+                mask = (
+                    torch.nn.functional.pad(mask, (0, pad))
+                    if pad > 0
+                    else mask[..., : spectrum.shape[-1]]
+                )
+            if mask.shape[-2] != spectrum.shape[-2]:
+                pad = spectrum.shape[-2] - mask.shape[-2]
+                mask = (
+                    torch.nn.functional.pad(mask, (0, 0, 0, pad))
+                    if pad > 0
+                    else mask[:, : spectrum.shape[-2]]
+                )
+            if mask.shape[0] == 1:
+                mask = mask.expand(channels, -1, -1)
+            else:
+                mask = mask[:channels]
+            stem = torch.istft(
+                spectrum * mask.to(spectrum.dtype),
+                n_fft=n_fft,
+                hop_length=hop,
+                win_length=win,
+                length=segment.shape[-1],
+            )
+        taper = window[: stem.shape[-1]]
+        pieces.append(stem * taper)
         weights.append(taper.clone())
         if progress:
-            progress(min(0.42, 0.12 + 0.30 * (index + 1) / max(1, len(starts))), f"{name} 分离中…")
+            progress(
+                min(0.42, 0.12 + 0.30 * (index + 1) / max(1, len(starts))),
+                f"{name} 分离中…",
+            )
     if not pieces:
         raise SeparationError(f"{name} 没有产生结果")
-    length = max(piece.shape[-1] for piece in pieces)
-    vocals = torch.zeros(channels, length, device=device)
-    norm = torch.zeros(length, device=device)
-    offset = 0
-    for piece, taper in zip(pieces, weights):
-        size = piece.shape[-1]
-        vocals[:, offset : offset + size] += piece
-        norm[offset : offset + size] += taper
-        offset += step
+    vocals = torch.zeros(channels, total, device=device)
+    norm = torch.zeros(total, device=device)
+    for piece, taper, start in zip(pieces, weights, starts):
+        valid = min(piece.shape[-1], total - start)
+        if valid <= 0:
+            continue
+        vocals[:, start : start + valid] += piece[:, :valid] * taper[:valid]
+        norm[start : start + valid] += taper[:valid]
     vocals = vocals / norm.clamp(min=1e-4)
     vocals_np = vocals.cpu().numpy().T
-    mix_np = audio
-    instrumental = mix_np - vocals_np
+    instrumental = audio - vocals_np
     return vocals_np.astype(np.float32), instrumental.astype(np.float32)
 
 
